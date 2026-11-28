@@ -5,10 +5,14 @@
 pub use lizhisim_core::*;
 
 use std::error::Error;
+use std::hash::{BuildHasher, RandomState};
 use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread;
+use std::time::Duration;
 
 mod sealed {
     pub trait Sealed {}
@@ -218,6 +222,8 @@ impl StopHandle {
 #[non_exhaustive]
 pub enum RunError {
     UserStop,
+    ForeignAgentHandle,
+    StartNotification(Box<dyn Error + Send + Sync>),
     NotImplemented,
 }
 
@@ -227,15 +233,74 @@ impl RunError {
     }
 }
 
-/// Entry point for a normal four-player run. Game progression is pending.
+struct RunWake(thread::Thread);
+
+impl Wake for RunWake {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Starts one normal four-player game. Round progression is pending.
 /// The record and success payloads are temporarily unit types.
 pub fn run_normal_4p(
     _settings: Settings,
-    _registry: &mut AgentRegistry<'_, FourPlayer>,
-    _agents: Agents4,
+    registry: &mut AgentRegistry<'_, FourPlayer>,
+    agents: Agents4,
     _sink: &mut dyn RecordSink<()>,
-    _stop: StopHandle,
+    stop: StopHandle,
 ) -> Result<(), RunError> {
+    let slots = match agents {
+        Agents4::Independent(slots) => slots,
+        Agents4::OneVsThree([a, b]) => [a, b, b, b],
+        Agents4::TwoVsTwo([a, b]) => [a, a, b, b],
+    };
+    if slots.iter().any(|slot| slot.registry_id != registry.id) {
+        return Err(RunError::ForeignAgentHandle);
+    }
+
+    let random = RandomState::new();
+    let mut order = [0, 1, 2, 3];
+    order.sort_by_key(|slot| random.hash_one(slot));
+    let mut pending = Vec::with_capacity(4);
+    for (seat, index) in order.into_iter().enumerate() {
+        if stop.is_requested() {
+            return Err(RunError::UserStop);
+        }
+        let context = AgentContext {
+            game_id: 0,
+            seat_index: seat as u8,
+            players: PhantomData,
+        };
+        pending.push(registry.agents[slots[index].index].start_game(context));
+    }
+
+    let waker = Waker::from(Arc::new(RunWake(thread::current())));
+    let mut cx = Context::from_waker(&waker);
+    while !pending.is_empty() {
+        if stop.is_requested() {
+            return Err(RunError::UserStop);
+        }
+        let mut i = 0;
+        while i < pending.len() {
+            match pending[i].as_mut().poll(&mut cx) {
+                Poll::Ready(result) => {
+                    result.map_err(RunError::StartNotification)?;
+                    drop(pending.swap_remove(i));
+                }
+                Poll::Pending => i += 1,
+            }
+        }
+        if !pending.is_empty() {
+            // Futures wake the runner directly. Also observe a stop requested
+            // while every notification is pending.
+            thread::park_timeout(Duration::from_millis(50));
+        }
+    }
     Err(RunError::NotImplemented)
 }
 
