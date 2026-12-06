@@ -62,15 +62,15 @@ impl Agent<FourPlayer> for Probe {
         &mut self,
         batch: DecisionBatch<FourPlayer>,
     ) -> AgentFuture<DecisionReplies<FourPlayer>> {
-        let mut replies = DecisionReplies::new();
         for request in batch {
             if request.context.seat_index() == 0 && !self.saw_dealer_decision {
                 self.saw_dealer_decision = true;
                 self.events.send(Event::Decision).unwrap();
             }
-            replies.push(request.reply(request.legal_actions()[0].clone()));
         }
-        Box::pin(async move { Ok(replies) })
+        // Keep the run at this decision until the controller requests a stop.
+        // An immediate reply could advance the game before the controller runs.
+        Box::pin(std::future::pending())
     }
 }
 
