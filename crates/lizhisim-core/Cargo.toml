@@ -14,5 +14,3 @@ categories.workspace = true
 [dependencies]
 heapless.workspace = true
 thiserror.workspace = true
-
-lizhisim-rules.workspace = true
