@@ -6,7 +6,17 @@ use core::marker::PhantomData;
 
 use thiserror::Error;
 
-use crate::{PlayerCount, TileKind};
+use crate::{FourPlayer, PlayerCount, ThreePlayer, TileKind};
+
+const THREE_PLAYER_EXCLUDED_TILES: &[TileKind] = &[
+    TileKind::M2,
+    TileKind::M3,
+    TileKind::M4,
+    TileKind::M5,
+    TileKind::M6,
+    TileKind::M7,
+    TileKind::M8,
+];
 
 /// The number of copies of each tile kind used in a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +37,23 @@ pub enum TileInventoryError {
 
 impl<P: PlayerCount> TileInventory<P> {
     /// Validates counts in the order of [`TileKind::ALL`] for the specified player count.
+    ///
+    /// ```
+    /// use lizhisim_core::{PlayerCount, TileInventory, TileInventoryError, TileKind};
+    ///
+    /// fn inventory<P: PlayerCount>(
+    ///     counts: [u8; TileKind::ALL.len()],
+    /// ) -> Result<TileInventory<P>, TileInventoryError> {
+    ///     TileInventory::<P>::new(counts)
+    /// }
+    /// ```
     pub fn new(counts: [u8; TileKind::ALL.len()]) -> Result<Self, TileInventoryError> {
+        let (expected, excluded) = match P::COUNT {
+            FourPlayer::COUNT => (136, &[][..]),
+            ThreePlayer::COUNT => (108, THREE_PLAYER_EXCLUDED_TILES),
+            _ => unreachable!("PlayerCount is sealed to four and three players"),
+        };
+
         for kind in TileKind::ALL
             .into_iter()
             .filter(|kind| !kind.is_hong_baopai())
@@ -39,7 +65,7 @@ impl<P: PlayerCount> TileInventory<P> {
                 _ => 0,
             };
             let count = u16::from(counts[kind.index()]) + u16::from(red_count);
-            if count != 0 && P::EXCLUDED_TILES.contains(&kind) {
+            if count != 0 && excluded.contains(&kind) {
                 return Err(TileInventoryError::ExcludedTile { kind });
             }
             if count > 4 {
@@ -48,11 +74,8 @@ impl<P: PlayerCount> TileInventory<P> {
         }
 
         let actual = counts.iter().copied().map(usize::from).sum();
-        if actual != P::TILE_TOTAL {
-            return Err(TileInventoryError::WrongTotal {
-                expected: P::TILE_TOTAL,
-                actual,
-            });
+        if actual != expected {
+            return Err(TileInventoryError::WrongTotal { expected, actual });
         }
 
         Ok(Self {
@@ -70,7 +93,6 @@ impl<P: PlayerCount> TileInventory<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FourPlayer, ThreePlayer};
 
     fn four_player_counts() -> [u8; TileKind::ALL.len()] {
         TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 })
