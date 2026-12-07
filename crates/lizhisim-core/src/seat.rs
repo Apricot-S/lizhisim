@@ -4,7 +4,7 @@
 
 use core::marker::PhantomData;
 
-use crate::{FourPlayer, PlayerCount};
+use crate::PlayerCount;
 
 /// A participant's fixed position within a game. Position zero is the initial dealer.
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -25,12 +25,10 @@ impl<P: PlayerCount> Seat<P> {
     pub const fn index(self) -> u8 {
         self.index
     }
-}
 
-impl Seat<FourPlayer> {
     /// Returns the seat at a zero-based position, if it exists.
     pub const fn from_index(index: u8) -> Option<Self> {
-        if index < 4 {
+        if (index as usize) < P::COUNT {
             Some(Self {
                 index,
                 players: PhantomData,
