@@ -6,7 +6,7 @@ use thiserror::Error;
 
 use crate::{Bingpai, FourPlayer, PlayerCount, Seat, TileCounts, TileInventory, TileKind};
 
-const FOUR_PLAYER_DEAD_WALL_LEN: usize = 14;
+const FOUR_PLAYER_WANGPAI_LEN: usize = 14;
 
 #[derive(Debug, PartialEq, Eq, Error)]
 pub enum BipaiError {
@@ -109,7 +109,7 @@ impl<'a> Bipai<FourPlayer> for SequentialBipai<'a, FourPlayer> {
         if self.cursor == 0 {
             return Err(BipaiError::NotDealt);
         }
-        if self.cursor >= self.tiles.len() - FOUR_PLAYER_DEAD_WALL_LEN {
+        if self.cursor >= self.tiles.len() - FOUR_PLAYER_WANGPAI_LEN {
             return Err(BipaiError::LiveWallExhausted);
         }
 
