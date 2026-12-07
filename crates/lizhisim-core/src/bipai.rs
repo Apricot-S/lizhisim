@@ -4,10 +4,12 @@
 
 use thiserror::Error;
 
-use crate::{PlayerCount, TileCounts, TileInventory, TileKind};
+use crate::{Bingpai, FourPlayer, PlayerCount, TileCounts, TileInventory, TileKind};
 
 #[derive(Debug, PartialEq, Eq, Error)]
 pub enum BipaiError {
+    #[error("the initial hands have already been dealt")]
+    AlreadyDealt,
     #[error("wall contains {actual} tiles, expected {expected}")]
     WrongLength { expected: usize, actual: usize },
     #[error("wall contains {actual} copies of {kind:?}, expected {expected}")]
@@ -21,8 +23,9 @@ pub enum BipaiError {
 /// A wall with a validated order supplied by the caller.
 #[derive(Debug)]
 pub struct Bipai<'a, P: PlayerCount> {
-    _tiles: &'a [TileKind],
-    _inventory: &'a TileInventory<P>,
+    tiles: &'a [TileKind],
+    inventory: &'a TileInventory<P>,
+    cursor: usize,
 }
 
 impl<'a, P: PlayerCount> Bipai<'a, P> {
@@ -53,21 +56,69 @@ impl<'a, P: PlayerCount> Bipai<'a, P> {
         }
 
         Ok(Self {
-            _tiles: tiles,
-            _inventory: inventory,
+            tiles,
+            inventory,
+            cursor: 0,
         })
+    }
+}
+
+impl<'a> Bipai<'a, FourPlayer> {
+    /// Deals 13 tiles to each seat in order, starting with the dealer.
+    pub fn qipai(&mut self) -> Result<[Bingpai<'a, FourPlayer>; 4], BipaiError> {
+        if self.cursor != 0 {
+            return Err(BipaiError::AlreadyDealt);
+        }
+
+        let hands = core::array::from_fn(|seat| {
+            let mut hand = Bingpai::new(self.inventory);
+            let offset = seat * 4;
+            for start in [0, 16, 32] {
+                for &tile in &self.tiles[start + offset..start + offset + 4] {
+                    hand.add(tile).expect("the wall matches the inventory");
+                }
+            }
+            hand.add(self.tiles[48 + seat])
+                .expect("the wall matches the inventory");
+            hand
+        });
+        self.cursor = 52;
+        Ok(hands)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FourPlayer;
 
     fn wall() -> ([TileKind; 136], TileInventory<FourPlayer>) {
         let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
         let tiles = core::array::from_fn(|index| TileKind::ALL[index / 4]);
         (tiles, TileInventory::new(counts).unwrap())
+    }
+
+    #[test]
+    fn deals_four_tile_batches_followed_by_one_tile_per_seat() {
+        let (tiles, inventory) = wall();
+        let mut wall = Bipai::new(&tiles, &inventory).unwrap();
+        let hands = wall.qipai().unwrap();
+        let expected: [TileCounts; 4] = core::array::from_fn(|seat| {
+            let mut counts = [0; TileKind::ALL.len()];
+            for kind in [seat, 4 + seat, 8 + seat] {
+                counts[kind] = 4;
+            }
+            counts[12] = 1;
+            counts
+        });
+        assert_eq!(hands.each_ref().map(|hand| *hand.counts()), expected);
+    }
+
+    #[test]
+    fn rejects_dealing_twice() {
+        let (tiles, inventory) = wall();
+        let mut wall = Bipai::new(&tiles, &inventory).unwrap();
+        wall.qipai().unwrap();
+        assert_eq!(wall.qipai().unwrap_err(), BipaiError::AlreadyDealt);
     }
 
     #[test]
