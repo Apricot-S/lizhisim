@@ -4,12 +4,18 @@
 
 use thiserror::Error;
 
-use crate::{Bingpai, FourPlayer, PlayerCount, TileCounts, TileInventory, TileKind};
+use crate::{Bingpai, FourPlayer, PlayerCount, Seat, TileCounts, TileInventory, TileKind};
+
+const FOUR_PLAYER_DEAD_WALL_LEN: usize = 14;
 
 #[derive(Debug, PartialEq, Eq, Error)]
 pub enum BipaiError {
     #[error("the initial hands have already been dealt")]
     AlreadyDealt,
+    #[error("the initial hands must be dealt before drawing")]
+    NotDealt,
+    #[error("no tiles remain in the live wall")]
+    LiveWallExhausted,
     #[error("wall contains {actual} tiles, expected {expected}")]
     WrongLength { expected: usize, actual: usize },
     #[error("wall contains {actual} copies of {kind:?}, expected {expected}")]
@@ -27,6 +33,9 @@ pub trait Bipai<P: PlayerCount> {
 
     /// Deals the initial hands and advances the wall.
     fn qipai(&mut self) -> Result<Self::DealtHands, BipaiError>;
+
+    /// Draws one tile from the live wall for the given seat.
+    fn zimo(&mut self, seat: Seat<P>) -> Result<TileKind, BipaiError>;
 }
 
 /// A wall that supplies tiles in a validated order supplied by the caller.
@@ -95,6 +104,19 @@ impl<'a> Bipai<FourPlayer> for SequentialBipai<'a, FourPlayer> {
         self.cursor = 52;
         Ok(hands)
     }
+
+    fn zimo(&mut self, _seat: Seat<FourPlayer>) -> Result<TileKind, BipaiError> {
+        if self.cursor == 0 {
+            return Err(BipaiError::NotDealt);
+        }
+        if self.cursor >= self.tiles.len() - FOUR_PLAYER_DEAD_WALL_LEN {
+            return Err(BipaiError::LiveWallExhausted);
+        }
+
+        let tile = self.tiles[self.cursor];
+        self.cursor += 1;
+        Ok(tile)
+    }
 }
 
 #[cfg(test)]
@@ -129,6 +151,36 @@ mod tests {
         let mut wall = SequentialBipai::new(&tiles, &inventory).unwrap();
         wall.qipai().unwrap();
         assert_eq!(wall.qipai().unwrap_err(), BipaiError::AlreadyDealt);
+    }
+
+    #[test]
+    fn rejects_drawing_before_the_deal() {
+        let (tiles, inventory) = wall();
+        let mut wall = SequentialBipai::new(&tiles, &inventory).unwrap();
+        let dealer = Seat::from_index(0).unwrap();
+        assert_eq!(wall.zimo(dealer), Err(BipaiError::NotDealt));
+    }
+
+    #[test]
+    fn draws_in_wall_order_immediately_after_the_deal() {
+        let (tiles, inventory) = wall();
+        let mut wall = SequentialBipai::new(&tiles, &inventory).unwrap();
+        wall.qipai().unwrap();
+        let dealer = Seat::from_index(0).unwrap();
+        let drawn: [TileKind; 5] = core::array::from_fn(|_| wall.zimo(dealer).unwrap());
+        assert_eq!(drawn, tiles[52..57]);
+    }
+
+    #[test]
+    fn rejects_drawing_from_the_dead_wall() {
+        let (tiles, inventory) = wall();
+        let mut wall = SequentialBipai::new(&tiles, &inventory).unwrap();
+        wall.qipai().unwrap();
+        let dealer = Seat::from_index(0).unwrap();
+        for _ in 0..70 {
+            wall.zimo(dealer).unwrap();
+        }
+        assert_eq!(wall.zimo(dealer), Err(BipaiError::LiveWallExhausted));
     }
 
     #[test]
