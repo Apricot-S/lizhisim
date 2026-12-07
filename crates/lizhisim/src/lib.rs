@@ -149,7 +149,7 @@ impl<'a, P: PlayerCount> AgentRegistry<'a, P> {
     pub fn new() -> Self {
         static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
         let id = NEXT_ID
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .expect("agent registry IDs exhausted");
         Self {
             id,
