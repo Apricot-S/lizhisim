@@ -40,7 +40,7 @@ pub fn run_normal_4p(
         Agents4::OneVsThree([a, b]) => [a, b, b, b],
         Agents4::TwoVsTwo([a, b]) => [a, a, b, b],
     };
-    if slots.iter().any(|slot| slot.registry_id != registry.id) {
+    if slots.iter().any(|slot| !registry.contains(*slot)) {
         return Err(RunError::ForeignAgentHandle);
     }
 
@@ -53,11 +53,14 @@ pub fn run_normal_4p(
         if stop.is_requested() {
             return Err(RunError::UserStop);
         }
-        let agent = slots[index].index;
+        let handle = slots[index];
         pending.push((
             seat,
-            agent,
-            registry.agents[agent].start_game(opening_context(seat)),
+            handle,
+            registry
+                .get_mut(handle)
+                .ok_or(RunError::ForeignAgentHandle)?
+                .start_game(opening_context(seat)),
             false,
         ));
     }
@@ -72,7 +75,7 @@ pub fn run_normal_4p(
         }
         let mut i = 0;
         while i < pending.len() {
-            let (seat, agent, notification, round_started) = &mut pending[i];
+            let (seat, handle, notification, round_started) = &mut pending[i];
             match notification.as_mut().poll(&mut cx) {
                 Poll::Pending => i += 1,
                 Poll::Ready(result) => {
@@ -82,8 +85,10 @@ pub fn run_normal_4p(
                             hand: hands[*seat].clone(),
                             players: PhantomData,
                         };
-                        *notification =
-                            registry.agents[*agent].start_round(opening_context(*seat), obs);
+                        *notification = registry
+                            .get_mut(*handle)
+                            .ok_or(RunError::ForeignAgentHandle)?
+                            .start_round(opening_context(*seat), obs);
                         *round_started = true;
                         continue;
                     }
@@ -93,7 +98,12 @@ pub fn run_normal_4p(
                             request_id: 0,
                             legal_actions: actions.clone(),
                         };
-                        decision = Some(registry.agents[*agent].decide(vec![request]));
+                        decision = Some(
+                            registry
+                                .get_mut(*handle)
+                                .ok_or(RunError::ForeignAgentHandle)?
+                                .decide(vec![request]),
+                        );
                     }
                     drop(pending.swap_remove(i));
                 }
