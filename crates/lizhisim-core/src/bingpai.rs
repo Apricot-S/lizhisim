@@ -4,7 +4,7 @@
 
 use thiserror::Error;
 
-use crate::{PlayerCount, TileInventory, TileKind};
+use crate::{PlayerCount, TileCounts, TileInventory, TileKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum BingpaiError {
@@ -17,7 +17,7 @@ pub enum BingpaiError {
 /// 兵牌: The concealed tiles held by a player, counted by exact tile kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bingpai<'a, P: PlayerCount> {
-    counts: [u8; TileKind::ALL.len()],
+    counts: TileCounts,
     inventory: &'a TileInventory<P>,
 }
 
@@ -29,7 +29,7 @@ impl<'a, P: PlayerCount> Bingpai<'a, P> {
         }
     }
 
-    pub const fn counts(&self) -> &[u8; TileKind::ALL.len()] {
+    pub const fn counts(&self) -> &TileCounts {
         &self.counts
     }
 

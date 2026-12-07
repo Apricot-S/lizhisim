@@ -57,6 +57,9 @@ impl TileKind {
     }
 }
 
+/// Counts indexed by [`TileKind::index`].
+pub type TileCounts = [u8; TileKind::ALL.len()];
+
 #[cfg(test)]
 mod tests {
     use super::*;

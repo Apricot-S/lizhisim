@@ -6,7 +6,7 @@ use core::marker::PhantomData;
 
 use thiserror::Error;
 
-use crate::{FourPlayer, PlayerCount, ThreePlayer, TileKind};
+use crate::{FourPlayer, PlayerCount, ThreePlayer, TileCounts, TileKind};
 
 const THREE_PLAYER_EXCLUDED_TILES: &[TileKind] = &[
     TileKind::M2,
@@ -21,7 +21,7 @@ const THREE_PLAYER_EXCLUDED_TILES: &[TileKind] = &[
 /// The number of copies of each tile kind used in a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TileInventory<P: PlayerCount> {
-    counts: [u8; TileKind::ALL.len()],
+    counts: TileCounts,
     players: PhantomData<fn() -> P>,
 }
 
@@ -37,7 +37,7 @@ pub enum TileInventoryError {
 
 impl<P: PlayerCount> TileInventory<P> {
     /// Validates counts in the order of [`TileKind::ALL`] for the specified player count.
-    pub fn new(counts: [u8; TileKind::ALL.len()]) -> Result<Self, TileInventoryError> {
+    pub fn new(counts: TileCounts) -> Result<Self, TileInventoryError> {
         let (expected, excluded) = match P::COUNT {
             FourPlayer::COUNT => (136, &[][..]),
             ThreePlayer::COUNT => (108, THREE_PLAYER_EXCLUDED_TILES),
@@ -84,11 +84,11 @@ impl<P: PlayerCount> TileInventory<P> {
 mod tests {
     use super::*;
 
-    fn four_player_counts() -> [u8; TileKind::ALL.len()] {
+    fn four_player_counts() -> TileCounts {
         TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 })
     }
 
-    fn three_player_counts() -> [u8; TileKind::ALL.len()] {
+    fn three_player_counts() -> TileCounts {
         let mut counts = four_player_counts();
         for kind in [
             TileKind::M2,
