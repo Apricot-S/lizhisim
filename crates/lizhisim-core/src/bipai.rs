@@ -28,10 +28,7 @@ pub struct Bipai<'a, P: PlayerCount> {
 impl<'a, P: PlayerCount> Bipai<'a, P> {
     /// Validates the supplied wall against the inventory and borrows its order.
     pub fn new(tiles: &'a [TileKind], inventory: &'a TileInventory<P>) -> Result<Self, BipaiError> {
-        let expected = TileKind::ALL
-            .into_iter()
-            .map(|kind| usize::from(inventory.count(kind)))
-            .sum();
+        let expected = TileInventory::<P>::TOTAL_TILES;
         if tiles.len() != expected {
             return Err(BipaiError::WrongLength {
                 expected,

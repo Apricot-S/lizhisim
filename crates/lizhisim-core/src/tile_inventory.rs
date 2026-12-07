@@ -36,12 +36,20 @@ pub enum TileInventoryError {
 }
 
 impl<P: PlayerCount> TileInventory<P> {
+    /// The total number of tiles used for this player count.
+    pub const TOTAL_TILES: usize = match P::COUNT {
+        FourPlayer::COUNT => 136,
+        ThreePlayer::COUNT => 108,
+        _ => panic!("unsupported player count"),
+    };
+
     /// Validates counts in the order of [`TileKind::ALL`] for the specified player count.
     pub fn new(counts: TileCounts) -> Result<Self, TileInventoryError> {
-        let (expected, excluded) = match P::COUNT {
-            FourPlayer::COUNT => (136, &[][..]),
-            ThreePlayer::COUNT => (108, THREE_PLAYER_EXCLUDED_TILES),
-            _ => unreachable!("PlayerCount is sealed to four and three players"),
+        let expected = Self::TOTAL_TILES;
+        let excluded = if P::COUNT == ThreePlayer::COUNT {
+            THREE_PLAYER_EXCLUDED_TILES
+        } else {
+            &[]
         };
 
         for kind in TileKind::ALL
