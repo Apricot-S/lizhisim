@@ -12,6 +12,7 @@ mod sealed {
 ///
 /// ```compile_fail,E0277
 /// struct CustomCount;
+/// // This implementation fails to compile because PlayerCount is sealed.
 /// impl lizhisim_core::PlayerCount for CustomCount {}
 /// ```
 pub trait PlayerCount: sealed::Sealed {}
