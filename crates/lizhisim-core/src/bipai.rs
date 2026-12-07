@@ -20,15 +20,24 @@ pub enum BipaiError {
     },
 }
 
-/// A wall with a validated order supplied by the caller.
+/// Operations shared by walls that supply tiles to a game.
+pub trait Bipai<P: PlayerCount> {
+    /// The starting hands, in seat order beginning with the dealer.
+    type DealtHands;
+
+    /// Deals the initial hands and advances the wall.
+    fn qipai(&mut self) -> Result<Self::DealtHands, BipaiError>;
+}
+
+/// A wall that supplies tiles in a validated order supplied by the caller.
 #[derive(Debug)]
-pub struct Bipai<'a, P: PlayerCount> {
+pub struct SequentialBipai<'a, P: PlayerCount> {
     tiles: &'a [TileKind],
     inventory: &'a TileInventory<P>,
     cursor: usize,
 }
 
-impl<'a, P: PlayerCount> Bipai<'a, P> {
+impl<'a, P: PlayerCount> SequentialBipai<'a, P> {
     /// Validates the supplied wall against the inventory and borrows its order.
     pub fn new(tiles: &'a [TileKind], inventory: &'a TileInventory<P>) -> Result<Self, BipaiError> {
         let expected = TileInventory::<P>::TOTAL_TILES;
@@ -63,9 +72,10 @@ impl<'a, P: PlayerCount> Bipai<'a, P> {
     }
 }
 
-impl<'a> Bipai<'a, FourPlayer> {
-    /// Deals 13 tiles to each seat in order, starting with the dealer.
-    pub fn qipai(&mut self) -> Result<[Bingpai<'a, FourPlayer>; 4], BipaiError> {
+impl<'a> Bipai<FourPlayer> for SequentialBipai<'a, FourPlayer> {
+    type DealtHands = [Bingpai<'a, FourPlayer>; 4];
+
+    fn qipai(&mut self) -> Result<Self::DealtHands, BipaiError> {
         if self.cursor != 0 {
             return Err(BipaiError::AlreadyDealt);
         }
@@ -100,7 +110,7 @@ mod tests {
     #[test]
     fn deals_four_tile_batches_followed_by_one_tile_per_seat() {
         let (tiles, inventory) = wall();
-        let mut wall = Bipai::new(&tiles, &inventory).unwrap();
+        let mut wall = SequentialBipai::new(&tiles, &inventory).unwrap();
         let hands = wall.qipai().unwrap();
         let expected: [TileCounts; 4] = core::array::from_fn(|seat| {
             let mut counts = [0; TileKind::ALL.len()];
@@ -116,7 +126,7 @@ mod tests {
     #[test]
     fn rejects_dealing_twice() {
         let (tiles, inventory) = wall();
-        let mut wall = Bipai::new(&tiles, &inventory).unwrap();
+        let mut wall = SequentialBipai::new(&tiles, &inventory).unwrap();
         wall.qipai().unwrap();
         assert_eq!(wall.qipai().unwrap_err(), BipaiError::AlreadyDealt);
     }
@@ -124,14 +134,14 @@ mod tests {
     #[test]
     fn accepts_a_wall_matching_the_inventory() {
         let (tiles, inventory) = wall();
-        assert!(Bipai::new(&tiles, &inventory).is_ok());
+        assert!(SequentialBipai::new(&tiles, &inventory).is_ok());
     }
 
     #[test]
     fn rejects_a_wall_with_the_wrong_length() {
         let (tiles, inventory) = wall();
         assert_eq!(
-            Bipai::new(&tiles[..135], &inventory).unwrap_err(),
+            SequentialBipai::new(&tiles[..135], &inventory).unwrap_err(),
             BipaiError::WrongLength {
                 expected: 136,
                 actual: 135
@@ -144,7 +154,7 @@ mod tests {
         let (mut tiles, inventory) = wall();
         tiles[0] = TileKind::M2;
         assert_eq!(
-            Bipai::new(&tiles, &inventory).unwrap_err(),
+            SequentialBipai::new(&tiles, &inventory).unwrap_err(),
             BipaiError::WrongTileCount {
                 kind: TileKind::M1,
                 expected: 4,
