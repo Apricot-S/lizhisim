@@ -125,10 +125,7 @@ pub fn run_normal_4p(
 fn opening_context(seat: usize) -> AgentContext<FourPlayer> {
     AgentContext {
         game_id: 0,
-        seat: crate::Seat {
-            index: seat as u8,
-            players: PhantomData,
-        },
+        seat: crate::Seat::from_index(seat as u8).expect("opening seat must be in range"),
     }
 }
 

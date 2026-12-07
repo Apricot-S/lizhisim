@@ -21,21 +21,6 @@ pub use crate::registry::{AgentHandle, AgentRegistry};
 pub type AgentFuture<T> =
     Pin<Box<dyn Future<Output = Result<T, Box<dyn Error + Send + Sync>>> + Send + 'static>>;
 
-/// A participant's fixed position within a game. Position zero is the initial dealer.
-#[derive(Debug, PartialEq, Eq, Hash)]
-pub struct Seat<P: PlayerCount> {
-    index: u8,
-    players: PhantomData<fn() -> P>,
-}
-
-impl<P: PlayerCount> Copy for Seat<P> {}
-
-impl<P: PlayerCount> Clone for Seat<P> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
 /// The game and observing seat for a single delivery.
 pub struct AgentContext<P: PlayerCount> {
     pub game_id: u64,
@@ -44,7 +29,7 @@ pub struct AgentContext<P: PlayerCount> {
 
 impl<P: PlayerCount> AgentContext<P> {
     pub fn seat_index(&self) -> u8 {
-        self.seat.index
+        self.seat.index()
     }
 
     pub fn seat(&self) -> Seat<P> {
@@ -61,7 +46,7 @@ pub struct Observation<P: PlayerCount> {
 
 impl<P: PlayerCount> Observation<P> {
     pub fn river(&self, seat: Seat<P>) -> &[TileKind] {
-        &self.rivers[usize::from(seat.index)]
+        &self.rivers[usize::from(seat.index())]
     }
 
     /// Private tiles held by the observing seat.
