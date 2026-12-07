@@ -26,7 +26,7 @@ pub enum BipaiError {
     },
 }
 
-/// Operations shared by walls that supply tiles to a game.
+/// 壁牌: Operations shared by walls that supply tiles to a game.
 pub trait Bipai<P: PlayerCount> {
     /// The starting hands, in seat order beginning with the dealer.
     type DealtHands;
