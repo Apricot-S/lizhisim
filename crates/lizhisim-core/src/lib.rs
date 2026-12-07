@@ -4,6 +4,8 @@
 
 #![no_std]
 
+mod player_count;
 mod tile;
 
+pub use player_count::{FourPlayer, PlayerCount};
 pub use tile::TileKind;

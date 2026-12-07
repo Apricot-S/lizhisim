@@ -1,0 +1,24 @@
+// SPDX-FileCopyrightText: 2026 Apricot S.
+// SPDX-License-Identifier: MIT
+// This file is part of https://github.com/Apricot-S/lizhisim
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// A player count supported by LizhiSim.
+///
+/// Implementing `PlayerCount` for a custom type outside `lizhisim-core` fails to compile.
+///
+/// ```compile_fail,E0277
+/// struct CustomCount;
+/// impl lizhisim_core::PlayerCount for CustomCount {}
+/// ```
+pub trait PlayerCount: sealed::Sealed {}
+
+/// Type-level marker for a four-player game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FourPlayer {}
+
+impl sealed::Sealed for FourPlayer {}
+impl PlayerCount for FourPlayer {}

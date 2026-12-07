@@ -17,27 +17,6 @@ pub use lizhisim_rules as rules;
 pub use crate::normal::run_normal_4p;
 pub use crate::registry::{AgentHandle, AgentRegistry};
 
-mod sealed {
-    pub trait Sealed {}
-}
-
-/// A player count supported by LizhiSim.
-///
-/// Only this crate can implement this trait.
-///
-/// ```compile_fail,E0277
-/// struct CustomCount;
-/// impl lizhisim::PlayerCount for CustomCount {}
-/// ```
-pub trait PlayerCount: sealed::Sealed {}
-
-/// Type-level marker for a four-player game.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum FourPlayer {}
-
-impl sealed::Sealed for FourPlayer {}
-impl PlayerCount for FourPlayer {}
-
 /// Completion of an accepted operation, independent of the borrow of the agent.
 pub type AgentFuture<T> =
     Pin<Box<dyn Future<Output = Result<T, Box<dyn Error + Send + Sync>>> + Send + 'static>>;
