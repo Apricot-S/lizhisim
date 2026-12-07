@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use crate::{
     Action, AgentContext, AgentRegistry, Agents4, Bingpai, Bipai, BipaiError, Dapai,
-    DecisionRequest, FourPlayer, Observation, Player, RecordSink, RunError, Seat, SequentialBipai,
-    Settings, StopHandle, TileInventory, TileKind,
+    DecisionRequest, FourPlayer, Observation, Player, PlayerError, RecordSink, RunError, Seat,
+    SequentialBipai, Settings, StopHandle, TileInventory, TileKind,
 };
 
 struct RunWake(thread::Thread);
@@ -49,9 +49,9 @@ pub fn run_normal_4p(
     let mut order = [0, 1, 2, 3];
     order.sort_by_key(|slot| random.hash_one(slot));
     let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
-    let inventory = TileInventory::<FourPlayer>::new(counts).expect("valid provisional inventory");
+    let inventory = TileInventory::<FourPlayer>::new(counts)?;
     let tiles = opening_bipai(&inventory);
-    let mut round = RoundState::new(&tiles, &inventory);
+    let mut round = RoundState::new(&tiles, &inventory)?;
     let mut pending = Vec::with_capacity(4);
     for (seat, index) in order.into_iter().enumerate() {
         if stop.is_requested() {
@@ -135,9 +135,9 @@ pub fn run_normal_4p(
             thread::park_timeout(Duration::from_millis(50));
         };
 
-        match round.dapai(dapai).zimo() {
-            Ok(next_turn) => round = next_turn,
-            Err(ended) => break ended,
+        match round.dapai(dapai)?.zimo()? {
+            ZimoOutcome::Drew(next_turn) => round = next_turn,
+            ZimoOutcome::Ended(ended) => break ended,
         }
         request_id += 1;
     };
@@ -214,21 +214,19 @@ impl<'a, Phase> RoundState<'a, Phase> {
 }
 
 impl<'a> RoundState<'a, AwaitDapai> {
-    fn new(tiles: &'a [TileKind], inventory: &'a TileInventory<FourPlayer>) -> Self {
-        let mut bipai =
-            SequentialBipai::new(tiles, inventory).expect("wall generated from inventory");
-        let mut hands = bipai.qipai().expect("new wall has not been dealt");
-        let dealer_tile = bipai
-            .zimo(opening_context(0).seat)
-            .expect("wall contains the dealer's first tile");
-        hands[0]
-            .add(dealer_tile)
-            .expect("dealer tile comes from the same wall");
-        Self {
+    fn new(
+        tiles: &'a [TileKind],
+        inventory: &'a TileInventory<FourPlayer>,
+    ) -> Result<Self, RunError> {
+        let mut bipai = SequentialBipai::new(tiles, inventory)?;
+        let mut hands = bipai.qipai()?;
+        let dealer_tile = bipai.zimo(opening_context(0).seat)?;
+        hands[0].add(dealer_tile).map_err(PlayerError::from)?;
+        Ok(Self {
             bipai,
             players: hands.map(Player::new),
             phase: AwaitDapai { seat: 0 },
-        }
+        })
     }
 
     fn legal_actions(&self) -> Vec<Action> {
@@ -240,29 +238,30 @@ impl<'a> RoundState<'a, AwaitDapai> {
         actions
     }
 
-    fn dapai(mut self, dapai: Dapai) -> RoundState<'a, AwaitZimo> {
+    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, AwaitZimo>, RunError> {
         let seat = self.phase.seat;
-        self.players[seat]
-            .dapai(dapai)
-            .expect("a validated discard must be applicable");
-        self.transition(AwaitZimo {
+        self.players[seat].dapai(dapai)?;
+        Ok(self.transition(AwaitZimo {
             seat: (seat + 1) % 4,
-        })
+        }))
     }
 }
 
+enum ZimoOutcome<'a> {
+    Drew(RoundState<'a, AwaitDapai>),
+    Ended(RoundState<'a, Ended>),
+}
+
 impl<'a> RoundState<'a, AwaitZimo> {
-    fn zimo(mut self) -> Result<RoundState<'a, AwaitDapai>, RoundState<'a, Ended>> {
+    fn zimo(mut self) -> Result<ZimoOutcome<'a>, RunError> {
         let seat = self.phase.seat;
         match self.bipai.zimo(opening_context(seat).seat) {
             Ok(tile) => {
-                self.players[seat]
-                    .zimo(tile)
-                    .expect("the seat is awaiting a draw");
-                Ok(self.transition(AwaitDapai { seat }))
+                self.players[seat].zimo(tile)?;
+                Ok(ZimoOutcome::Drew(self.transition(AwaitDapai { seat })))
             }
-            Err(BipaiError::LiveWallExhausted) => Err(self.transition(Ended)),
-            Err(error) => panic!("a dealt wall must support drawing: {error}"),
+            Err(BipaiError::LiveWallExhausted) => Ok(ZimoOutcome::Ended(self.transition(Ended))),
+            Err(error) => Err(error.into()),
         }
     }
 }

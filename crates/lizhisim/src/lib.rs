@@ -169,15 +169,28 @@ impl StopHandle {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum RunError {
+    #[error("the run was stopped by the user")]
     UserStop,
+    #[error("the agent handle belongs to another registry")]
     ForeignAgentHandle,
-    Decision(Box<dyn Error + Send + Sync>),
+    #[error("the agent decision failed")]
+    Decision(#[source] Box<dyn Error + Send + Sync>),
+    #[error("the agent returned an invalid decision")]
     InvalidDecision,
-    StartNotification(Box<dyn Error + Send + Sync>),
-    EndNotification(Box<dyn Error + Send + Sync>),
+    #[error("the start notification failed")]
+    StartNotification(#[source] Box<dyn Error + Send + Sync>),
+    #[error("the end notification failed")]
+    EndNotification(#[source] Box<dyn Error + Send + Sync>),
+    #[error("the tile inventory is invalid")]
+    TileInventory(#[from] TileInventoryError),
+    #[error("the wall operation failed")]
+    Bipai(#[from] BipaiError),
+    #[error("the player operation failed")]
+    Player(#[from] PlayerError),
+    #[error("the operation is not implemented")]
     NotImplemented,
 }
 
