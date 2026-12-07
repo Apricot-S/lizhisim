@@ -72,15 +72,14 @@ impl<'a, P: PlayerCount> Player<'a, P> {
                 }
             }
             Dapai::Shouqie(kind) => {
-                if self.bingpai.count(kind) == 0 {
-                    return Err(BingpaiError::TileNotPresent { kind }.into());
-                }
-                // Exchanging identical tiles leaves the counts unchanged.
-                if self.zimopai != Some(kind) {
-                    if let Some(drawn) = self.zimopai {
-                        self.bingpai.add(drawn)?;
-                    }
-                    self.bingpai.remove(kind)?;
+                self.bingpai.remove(kind)?;
+                if let Some(drawn) = self.zimopai
+                    && let Err(error) = self.bingpai.add(drawn)
+                {
+                    self.bingpai
+                        .add(kind)
+                        .expect("the discarded tile was just removed");
+                    return Err(error.into());
                 }
             }
         }
