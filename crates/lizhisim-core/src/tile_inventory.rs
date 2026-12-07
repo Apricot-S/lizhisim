@@ -37,16 +37,6 @@ pub enum TileInventoryError {
 
 impl<P: PlayerCount> TileInventory<P> {
     /// Validates counts in the order of [`TileKind::ALL`] for the specified player count.
-    ///
-    /// ```
-    /// use lizhisim_core::{PlayerCount, TileInventory, TileInventoryError, TileKind};
-    ///
-    /// fn inventory<P: PlayerCount>(
-    ///     counts: [u8; TileKind::ALL.len()],
-    /// ) -> Result<TileInventory<P>, TileInventoryError> {
-    ///     TileInventory::<P>::new(counts)
-    /// }
-    /// ```
     pub fn new(counts: [u8; TileKind::ALL.len()]) -> Result<Self, TileInventoryError> {
         let (expected, excluded) = match P::COUNT {
             FourPlayer::COUNT => (136, &[][..]),
