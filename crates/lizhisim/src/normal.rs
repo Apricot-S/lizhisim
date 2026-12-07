@@ -10,8 +10,9 @@ use std::thread;
 use std::time::Duration;
 
 use crate::{
-    Action, AgentContext, AgentRegistry, Agents4, Dapai, DecisionRequest, FourPlayer, Observation,
-    RecordSink, RunError, Settings, StopHandle, TileKind,
+    Action, AgentContext, AgentRegistry, Agents4, Bingpai, Bipai, Dapai, DecisionRequest,
+    FourPlayer, Observation, RecordSink, RunError, Seat, SequentialBipai, Settings, StopHandle,
+    TileInventory, TileKind,
 };
 
 struct RunWake(thread::Thread);
@@ -47,8 +48,17 @@ pub fn run_normal_4p(
     let random = RandomState::new();
     let mut order = [0, 1, 2, 3];
     order.sort_by_key(|slot| random.hash_one(slot));
-    let mut wall = opening_wall();
-    let mut hands = opening_hands(&mut wall);
+    let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
+    let inventory = TileInventory::<FourPlayer>::new(counts).expect("valid provisional inventory");
+    let tiles = opening_wall(&inventory);
+    let mut wall = SequentialBipai::new(&tiles, &inventory).expect("wall generated from inventory");
+    let mut hands = wall.qipai().expect("new wall has not been dealt");
+    let dealer_tile = wall
+        .zimo(opening_context(0).seat)
+        .expect("wall contains the dealer's first tile");
+    hands[0]
+        .add(dealer_tile)
+        .expect("dealer tile comes from the same wall");
     let mut pending = Vec::with_capacity(4);
     for (seat, index) in order.into_iter().enumerate() {
         if stop.is_requested() {
@@ -126,11 +136,9 @@ pub fn run_normal_4p(
             let Action::Dapai(Dapai::Shouqie(tile)) = reply.action else {
                 return Err(RunError::InvalidDecision);
             };
-            let index = hands[0]
-                .iter()
-                .position(|&held| held == tile)
+            hands[0]
+                .remove(tile)
                 .expect("a legal discard must be in the dealer's hand");
-            hands[0].remove(index);
             first_discard = Some(tile);
             decision = None;
         }
@@ -139,10 +147,14 @@ pub fn run_normal_4p(
             && !pending.iter().any(|(seat, ..)| *seat == 1)
         {
             // Continue without calls until discard reactions are implemented.
-            let drawn = wall.next().expect("the wall has tiles after the deal");
+            let drawn = wall
+                .zimo(opening_context(1).seat)
+                .expect("wall contains the second seat's first tile");
             let mut legal_actions = opening_discards(&hands[1]);
             legal_actions.push(Action::Dapai(Dapai::Moqie(drawn)));
-            hands[1].push(drawn);
+            hands[1]
+                .add(drawn)
+                .expect("drawn tile comes from the same wall");
             let mut observation = opening_observation(&hands[1]);
             observation.rivers[0].push(discard);
             let request = DecisionRequest {
@@ -167,44 +179,39 @@ pub fn run_normal_4p(
 fn opening_context(seat: usize) -> AgentContext<FourPlayer> {
     AgentContext {
         game_id: 0,
-        seat: crate::Seat::from_index(seat as u8).expect("opening seat must be in range"),
+        seat: Seat::from_index(seat as u8).expect("opening seat must be in range"),
     }
 }
 
-fn opening_observation(hand: &[TileKind]) -> Observation<FourPlayer> {
+fn opening_observation(hand: &Bingpai<'_, FourPlayer>) -> Observation<FourPlayer> {
     Observation {
-        hand: hand.to_vec(),
+        hand: TileKind::ALL
+            .into_iter()
+            .flat_map(|kind| std::iter::repeat_n(kind, usize::from(hand.count(kind))))
+            .collect(),
         rivers: Default::default(),
         players: PhantomData,
     }
 }
 
-fn opening_wall() -> impl Iterator<Item = TileKind> {
+fn opening_wall(inventory: &TileInventory<FourPlayer>) -> Vec<TileKind> {
     // Use the same provisional shuffle strategy as for seat assignment.
     let random = RandomState::new();
-    let mut wall: Vec<_> = (0..136).collect();
-    wall.sort_by_cached_key(|tile| random.hash_one(tile));
-    wall.into_iter().map(|tile| TileKind::ALL[tile / 4])
+    let mut wall: Vec<_> = TileKind::ALL
+        .into_iter()
+        .flat_map(|kind| std::iter::repeat_n(kind, usize::from(inventory.count(kind))))
+        .enumerate()
+        .collect();
+    wall.sort_by_cached_key(|(index, _)| random.hash_one(index));
+    wall.into_iter().map(|(_, kind)| kind).collect()
 }
 
-fn opening_hands(wall: impl Iterator<Item = TileKind>) -> [Vec<TileKind>; 4] {
-    let mut hands: [Vec<_>; 4] = std::array::from_fn(|_| Vec::with_capacity(14));
-    for (i, tile) in wall.take(53).enumerate() {
-        let seat = if i < 48 { (i / 4) % 4 } else { i % 4 };
-        hands[seat].push(tile);
-    }
-    hands
-}
-
-fn opening_discards(hand: &[TileKind]) -> Vec<Action> {
-    let mut actions = Vec::new();
-    for &tile in hand {
-        let discard = Action::Dapai(Dapai::Shouqie(tile));
-        if !actions.contains(&discard) {
-            actions.push(discard);
-        }
-    }
-    actions
+fn opening_discards(hand: &Bingpai<'_, FourPlayer>) -> Vec<Action> {
+    TileKind::ALL
+        .into_iter()
+        .filter(|&kind| hand.count(kind) > 0)
+        .map(|kind| Action::Dapai(Dapai::Shouqie(kind)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -214,16 +221,18 @@ mod tests {
     #[test]
     fn opening_discards_collapse_repeated_tiles() {
         use TileKind::{M1, P2};
+        let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
+        let inventory = TileInventory::<FourPlayer>::new(counts).unwrap();
+        let mut hand = Bingpai::new(&inventory);
+        for kind in [M1, M1, P2] {
+            hand.add(kind).unwrap();
+        }
         assert_eq!(
-            opening_discards(&[M1, M1, P2]),
+            opening_discards(&hand),
             vec![
                 Action::Dapai(Dapai::Shouqie(M1)),
                 Action::Dapai(Dapai::Shouqie(P2))
             ]
-        );
-        assert_eq!(
-            opening_hands(opening_wall()).each_ref().map(Vec::len),
-            [14, 13, 13, 13]
         );
     }
 }
