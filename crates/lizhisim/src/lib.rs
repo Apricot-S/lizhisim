@@ -177,6 +177,7 @@ pub enum RunError {
     Decision(Box<dyn Error + Send + Sync>),
     InvalidDecision,
     StartNotification(Box<dyn Error + Send + Sync>),
+    EndNotification(Box<dyn Error + Send + Sync>),
     NotImplemented,
 }
 

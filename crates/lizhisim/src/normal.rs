@@ -10,9 +10,9 @@ use std::thread;
 use std::time::Duration;
 
 use crate::{
-    Action, AgentContext, AgentRegistry, Agents4, Bingpai, Bipai, Dapai, DecisionRequest,
-    FourPlayer, Observation, Player, RecordSink, RunError, Seat, SequentialBipai, Settings,
-    StopHandle, TileInventory, TileKind,
+    Action, AgentContext, AgentRegistry, Agents4, Bingpai, Bipai, BipaiError, Dapai,
+    DecisionRequest, FourPlayer, Observation, Player, RecordSink, RunError, Seat, SequentialBipai,
+    Settings, StopHandle, TileInventory, TileKind,
 };
 
 struct RunWake(thread::Thread);
@@ -27,7 +27,7 @@ impl Wake for RunWake {
     }
 }
 
-/// Starts one normal four-player game and advances to the second turn.
+/// Runs one normal four-player round through an exhaustive draw.
 /// The record and success payloads are temporarily unit types.
 pub fn run_normal_4p(
     _settings: Settings,
@@ -50,16 +50,8 @@ pub fn run_normal_4p(
     order.sort_by_key(|slot| random.hash_one(slot));
     let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
     let inventory = TileInventory::<FourPlayer>::new(counts).expect("valid provisional inventory");
-    let tiles = opening_wall(&inventory);
-    let mut wall = SequentialBipai::new(&tiles, &inventory).expect("wall generated from inventory");
-    let mut hands = wall.qipai().expect("new wall has not been dealt");
-    let dealer_tile = wall
-        .zimo(opening_context(0).seat)
-        .expect("wall contains the dealer's first tile");
-    hands[0]
-        .add(dealer_tile)
-        .expect("dealer tile comes from the same wall");
-    let mut players = hands.map(Player::new);
+    let tiles = opening_bipai(&inventory);
+    let mut round = RoundState::new(&tiles, &inventory);
     let mut pending = Vec::with_capacity(4);
     for (seat, index) in order.into_iter().enumerate() {
         if stop.is_requested() {
@@ -79,99 +71,199 @@ pub fn run_normal_4p(
 
     let waker = Waker::from(Arc::new(RunWake(thread::current())));
     let mut cx = Context::from_waker(&waker);
-    let mut decision = None;
-    let mut second_turn = false;
-    let actions = opening_discards(players[0].bingpai());
-    loop {
+    let mut request_id = 0;
+    let ended = loop {
+        let seat = round.phase.seat;
+        let actions = round.legal_actions();
+        let mut decision = None;
+        let dapai = loop {
+            if stop.is_requested() {
+                return Err(RunError::UserStop);
+            }
+            let mut i = 0;
+            while i < pending.len() {
+                let (starting_seat, handle, notification, round_started) = &mut pending[i];
+                match notification.as_mut().poll(&mut cx) {
+                    Poll::Pending => i += 1,
+                    Poll::Ready(result) => {
+                        result.map_err(RunError::StartNotification)?;
+                        if !*round_started {
+                            let obs = opening_observation(&round.players[*starting_seat]);
+                            *notification = registry
+                                .get_mut(*handle)
+                                .ok_or(RunError::ForeignAgentHandle)?
+                                .start_round(opening_context(*starting_seat), obs);
+                            *round_started = true;
+                        } else {
+                            drop(pending.swap_remove(i));
+                        }
+                    }
+                }
+            }
+
+            if decision.is_none()
+                && !pending
+                    .iter()
+                    .any(|(starting_seat, ..)| *starting_seat == seat)
+            {
+                let request = DecisionRequest {
+                    context: opening_context(seat),
+                    observation: round.observation(seat),
+                    request_id,
+                    legal_actions: actions.clone(),
+                };
+                decision = Some(
+                    registry
+                        .get_mut(slots[order[seat]])
+                        .ok_or(RunError::ForeignAgentHandle)?
+                        .decide(vec![request]),
+                );
+            }
+            if let Some(answer) = &mut decision
+                && let Poll::Ready(result) = answer.as_mut().poll(&mut cx)
+            {
+                let replies = result.map_err(RunError::Decision)?;
+                let [reply] = replies.as_slice() else {
+                    return Err(RunError::InvalidDecision);
+                };
+                if reply.request_id != request_id || !actions.contains(&reply.action) {
+                    return Err(RunError::InvalidDecision);
+                }
+                let Action::Dapai(dapai) = reply.action;
+                break dapai;
+            }
+            thread::park_timeout(Duration::from_millis(50));
+        };
+
+        match round.dapai(dapai).zimo() {
+            Ok(next_turn) => round = next_turn,
+            Err(ended) => break ended,
+        }
+        request_id += 1;
+    };
+
+    let mut notifications = Vec::with_capacity(4);
+    for (seat, index) in order.into_iter().enumerate() {
+        if stop.is_requested() {
+            return Err(RunError::UserStop);
+        }
+        notifications.push(
+            registry
+                .get_mut(slots[index])
+                .ok_or(RunError::ForeignAgentHandle)?
+                .end_round(opening_context(seat), ended.observation(seat)),
+        );
+    }
+    while !notifications.is_empty() {
         if stop.is_requested() {
             return Err(RunError::UserStop);
         }
         let mut i = 0;
-        while i < pending.len() {
-            let (seat, handle, notification, round_started) = &mut pending[i];
-            match notification.as_mut().poll(&mut cx) {
+        while i < notifications.len() {
+            match notifications[i].as_mut().poll(&mut cx) {
                 Poll::Pending => i += 1,
                 Poll::Ready(result) => {
-                    result.map_err(RunError::StartNotification)?;
-                    if !*round_started {
-                        let obs = opening_observation(&players[*seat]);
-                        *notification = registry
-                            .get_mut(*handle)
-                            .ok_or(RunError::ForeignAgentHandle)?
-                            .start_round(opening_context(*seat), obs);
-                        *round_started = true;
-                        continue;
-                    }
-                    if *seat == 0 {
-                        let request = DecisionRequest {
-                            context: opening_context(*seat),
-                            observation: opening_observation(&players[*seat]),
-                            request_id: 0,
-                            legal_actions: actions.clone(),
-                        };
-                        decision = Some(
-                            registry
-                                .get_mut(*handle)
-                                .ok_or(RunError::ForeignAgentHandle)?
-                                .decide(vec![request]),
-                        );
-                    }
-                    drop(pending.swap_remove(i));
+                    result.map_err(RunError::EndNotification)?;
+                    drop(notifications.swap_remove(i));
                 }
             }
         }
-        if let Some(answer) = &mut decision
-            && let Poll::Ready(result) = answer.as_mut().poll(&mut cx)
-        {
-            let replies = result.map_err(RunError::Decision)?;
-            if second_turn {
-                return Err(RunError::NotImplemented);
-            }
-            let [reply] = replies.as_slice() else {
-                return Err(RunError::InvalidDecision);
-            };
-            if reply.request_id != 0 || !actions.contains(&reply.action) {
-                return Err(RunError::InvalidDecision);
-            }
-            let Action::Dapai(Dapai::Shouqie(tile)) = reply.action else {
-                return Err(RunError::InvalidDecision);
-            };
-            players[0]
-                .dapai(Dapai::Shouqie(tile))
-                .expect("a legal discard must be in the dealer's hand");
-            decision = None;
+        if !notifications.is_empty() {
+            thread::park_timeout(Duration::from_millis(50));
         }
-        if !second_turn
-            && let Some(discard) = players[0].he().last().map(|sipai| sipai.kind)
-            && !pending.iter().any(|(seat, ..)| *seat == 1)
-        {
-            // Continue without calls until discard reactions are implemented.
-            let drawn = wall
-                .zimo(opening_context(1).seat)
-                .expect("wall contains the second seat's first tile");
-            players[1]
-                .zimo(drawn)
-                .expect("the second seat has not drawn yet");
-            let mut legal_actions = opening_discards(players[1].bingpai());
-            legal_actions.push(Action::Dapai(Dapai::Moqie(drawn)));
-            let mut observation = opening_observation(&players[1]);
-            observation.rivers[0].push(discard);
-            let request = DecisionRequest {
-                context: opening_context(1),
-                observation,
-                request_id: 1,
-                legal_actions,
-            };
-            decision = Some(
-                registry
-                    .get_mut(slots[order[1]])
-                    .ok_or(RunError::ForeignAgentHandle)?
-                    .decide(vec![request]),
-            );
-            second_turn = true;
-            continue;
+    }
+    Ok(())
+}
+
+struct AwaitDapai {
+    seat: usize,
+}
+
+struct AwaitZimo {
+    seat: usize,
+}
+
+struct Ended;
+
+struct RoundState<'a, Phase> {
+    bipai: SequentialBipai<'a, FourPlayer>,
+    players: [Player<'a, FourPlayer>; 4],
+    phase: Phase,
+}
+
+impl<'a, Phase> RoundState<'a, Phase> {
+    fn transition<Next>(self, phase: Next) -> RoundState<'a, Next> {
+        RoundState {
+            bipai: self.bipai,
+            players: self.players,
+            phase,
         }
-        thread::park_timeout(Duration::from_millis(50));
+    }
+
+    fn observation(&self, seat: usize) -> Observation<FourPlayer> {
+        let mut observation = opening_observation(&self.players[seat]);
+        observation.rivers = std::array::from_fn(|index| {
+            self.players[index]
+                .he()
+                .iter()
+                .map(|sipai| sipai.kind)
+                .collect()
+        });
+        observation
+    }
+}
+
+impl<'a> RoundState<'a, AwaitDapai> {
+    fn new(tiles: &'a [TileKind], inventory: &'a TileInventory<FourPlayer>) -> Self {
+        let mut bipai =
+            SequentialBipai::new(tiles, inventory).expect("wall generated from inventory");
+        let mut hands = bipai.qipai().expect("new wall has not been dealt");
+        let dealer_tile = bipai
+            .zimo(opening_context(0).seat)
+            .expect("wall contains the dealer's first tile");
+        hands[0]
+            .add(dealer_tile)
+            .expect("dealer tile comes from the same wall");
+        Self {
+            bipai,
+            players: hands.map(Player::new),
+            phase: AwaitDapai { seat: 0 },
+        }
+    }
+
+    fn legal_actions(&self) -> Vec<Action> {
+        let player = &self.players[self.phase.seat];
+        let mut actions = opening_dapai(player.bingpai());
+        if let Some(tile) = player.zimopai() {
+            actions.push(Action::Dapai(Dapai::Moqie(tile)));
+        }
+        actions
+    }
+
+    fn dapai(mut self, dapai: Dapai) -> RoundState<'a, AwaitZimo> {
+        let seat = self.phase.seat;
+        self.players[seat]
+            .dapai(dapai)
+            .expect("a validated discard must be applicable");
+        self.transition(AwaitZimo {
+            seat: (seat + 1) % 4,
+        })
+    }
+}
+
+impl<'a> RoundState<'a, AwaitZimo> {
+    fn zimo(mut self) -> Result<RoundState<'a, AwaitDapai>, RoundState<'a, Ended>> {
+        let seat = self.phase.seat;
+        match self.bipai.zimo(opening_context(seat).seat) {
+            Ok(tile) => {
+                self.players[seat]
+                    .zimo(tile)
+                    .expect("the seat is awaiting a draw");
+                Ok(self.transition(AwaitDapai { seat }))
+            }
+            Err(BipaiError::LiveWallExhausted) => Err(self.transition(Ended)),
+            Err(error) => panic!("a dealt wall must support drawing: {error}"),
+        }
     }
 }
 
@@ -183,13 +275,13 @@ fn opening_context(seat: usize) -> AgentContext<FourPlayer> {
 }
 
 fn opening_observation(player: &Player<'_, FourPlayer>) -> Observation<FourPlayer> {
-    let drawn = player.zimopai();
+    let zimopai = player.zimopai();
     Observation {
         hand: TileKind::ALL
             .into_iter()
             .flat_map(|kind| {
                 let count =
-                    usize::from(player.bingpai().count(kind)) + usize::from(drawn == Some(kind));
+                    usize::from(player.bingpai().count(kind)) + usize::from(zimopai == Some(kind));
                 std::iter::repeat_n(kind, count)
             })
             .collect(),
@@ -198,19 +290,19 @@ fn opening_observation(player: &Player<'_, FourPlayer>) -> Observation<FourPlaye
     }
 }
 
-fn opening_wall(inventory: &TileInventory<FourPlayer>) -> Vec<TileKind> {
+fn opening_bipai(inventory: &TileInventory<FourPlayer>) -> Vec<TileKind> {
     // Use the same provisional shuffle strategy as for seat assignment.
     let random = RandomState::new();
-    let mut wall: Vec<_> = TileKind::ALL
+    let mut bipai: Vec<_> = TileKind::ALL
         .into_iter()
         .flat_map(|kind| std::iter::repeat_n(kind, usize::from(inventory.count(kind))))
         .enumerate()
         .collect();
-    wall.sort_by_cached_key(|(index, _)| random.hash_one(index));
-    wall.into_iter().map(|(_, kind)| kind).collect()
+    bipai.sort_by_cached_key(|(index, _)| random.hash_one(index));
+    bipai.into_iter().map(|(_, kind)| kind).collect()
 }
 
-fn opening_discards(hand: &Bingpai<'_, FourPlayer>) -> Vec<Action> {
+fn opening_dapai(hand: &Bingpai<'_, FourPlayer>) -> Vec<Action> {
     TileKind::ALL
         .into_iter()
         .filter(|&kind| hand.count(kind) > 0)
@@ -223,7 +315,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn opening_discards_collapse_repeated_tiles() {
+    fn opening_dapai_collapse_repeated_tiles() {
         use TileKind::{M1, P2};
         let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
         let inventory = TileInventory::<FourPlayer>::new(counts).unwrap();
@@ -232,7 +324,7 @@ mod tests {
             hand.add(kind).unwrap();
         }
         assert_eq!(
-            opening_discards(&hand),
+            opening_dapai(&hand),
             vec![
                 Action::Dapai(Dapai::Shouqie(M1)),
                 Action::Dapai(Dapai::Shouqie(P2))
