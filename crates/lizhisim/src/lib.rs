@@ -30,6 +30,7 @@ mod sealed {
 pub trait PlayerCount: sealed::Sealed {}
 
 /// Type-level marker for a four-player game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FourPlayer {}
 
 impl sealed::Sealed for FourPlayer {}
@@ -39,26 +40,49 @@ impl PlayerCount for FourPlayer {}
 pub type AgentFuture<T> =
     Pin<Box<dyn Future<Output = Result<T, Box<dyn Error + Send + Sync>>> + Send + 'static>>;
 
-/// The game and observing seat for a single delivery. Seat zero is the initial dealer.
+/// A participant's fixed position within a game. Position zero is the initial dealer.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub struct Seat<P: PlayerCount> {
+    index: u8,
+    players: PhantomData<fn() -> P>,
+}
+
+impl<P: PlayerCount> Copy for Seat<P> {}
+
+impl<P: PlayerCount> Clone for Seat<P> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+/// The game and observing seat for a single delivery.
 pub struct AgentContext<P: PlayerCount> {
     pub game_id: u64,
-    seat_index: u8,
-    players: PhantomData<fn() -> P>,
+    seat: Seat<P>,
 }
 
 impl<P: PlayerCount> AgentContext<P> {
     pub fn seat_index(&self) -> u8 {
-        self.seat_index
+        self.seat.index
+    }
+
+    pub fn seat(&self) -> Seat<P> {
+        self.seat
     }
 }
 
-/// State visible to one seat at the time of a notification.
+/// A snapshot of the information visible to one seat at delivery.
 pub struct Observation<P: PlayerCount> {
     hand: Vec<TileKind>,
+    rivers: [Vec<TileKind>; 4],
     players: PhantomData<fn() -> P>,
 }
 
 impl<P: PlayerCount> Observation<P> {
+    pub fn river(&self, seat: Seat<P>) -> &[TileKind] {
+        &self.rivers[usize::from(seat.index)]
+    }
+
     /// Private tiles held by the observing seat.
     pub fn hand(&self) -> &[TileKind] {
         &self.hand
@@ -68,6 +92,7 @@ impl<P: PlayerCount> Observation<P> {
 /// A choice requested from one observing seat.
 pub struct DecisionRequest<P: PlayerCount> {
     pub context: AgentContext<P>,
+    observation: Observation<P>,
     request_id: u64,
     legal_actions: Vec<Action>,
 }
@@ -79,6 +104,10 @@ pub enum Action {
 }
 
 impl<P: PlayerCount> DecisionRequest<P> {
+    pub fn observation(&self) -> &Observation<P> {
+        &self.observation
+    }
+
     pub fn legal_actions(&self) -> &[Action] {
         &self.legal_actions
     }

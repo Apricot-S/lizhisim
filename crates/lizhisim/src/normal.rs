@@ -81,10 +81,7 @@ pub fn run_normal_4p(
                 Poll::Ready(result) => {
                     result.map_err(RunError::StartNotification)?;
                     if !*round_started {
-                        let obs = Observation {
-                            hand: hands[*seat].clone(),
-                            players: PhantomData,
-                        };
+                        let obs = opening_observation(&hands[*seat]);
                         *notification = registry
                             .get_mut(*handle)
                             .ok_or(RunError::ForeignAgentHandle)?
@@ -95,6 +92,7 @@ pub fn run_normal_4p(
                     if *seat == 0 {
                         let request = DecisionRequest {
                             context: opening_context(*seat),
+                            observation: opening_observation(&hands[*seat]),
                             request_id: 0,
                             legal_actions: actions.clone(),
                         };
@@ -127,7 +125,17 @@ pub fn run_normal_4p(
 fn opening_context(seat: usize) -> AgentContext<FourPlayer> {
     AgentContext {
         game_id: 0,
-        seat_index: seat as u8,
+        seat: crate::Seat {
+            index: seat as u8,
+            players: PhantomData,
+        },
+    }
+}
+
+fn opening_observation(hand: &[TileKind]) -> Observation<FourPlayer> {
+    Observation {
+        hand: hand.to_vec(),
+        rivers: Default::default(),
         players: PhantomData,
     }
 }

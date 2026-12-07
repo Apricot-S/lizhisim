@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use lizhisim::{
     Action, Agent, AgentFuture, AgentRegistry, Agents4, Dapai, DecisionBatch, DecisionReplies,
-    FourPlayer, RecordSink, Settings, StopHandle, TileKind, run_normal_4p,
+    FourPlayer, RecordSink, Seat, Settings, StopHandle, TileKind, run_normal_4p,
 };
 
 struct DiscardRecordSink;
@@ -20,7 +20,7 @@ impl<R> RecordSink<R> for DiscardRecordSink {
 }
 
 struct RiverProbe {
-    selected: Option<(u64, TileKind)>,
+    selected: Option<(u64, Seat<FourPlayer>, TileKind)>,
     observed: Sender<(TileKind, Option<TileKind>)>,
 }
 
@@ -29,10 +29,10 @@ impl Agent<FourPlayer> for RiverProbe {
         &mut self,
         batch: DecisionBatch<FourPlayer>,
     ) -> AgentFuture<DecisionReplies<FourPlayer>> {
-        if let Some((game_id, expected)) = self.selected {
+        if let Some((game_id, dealer, expected)) = self.selected {
             let request = batch.first().expect("expected a follow-up decision");
             assert_eq!(request.context.game_id, game_id);
-            let actual = request.observation().river(0).first().copied();
+            let actual = request.observation().river(dealer).first().copied();
             self.observed.send((expected, actual)).unwrap();
             return Box::pin(std::future::pending());
         }
@@ -51,7 +51,7 @@ impl Agent<FourPlayer> for RiverProbe {
                 _ => None,
             })
             .expect("dealer must have a legal discard");
-        self.selected = Some((request.context.game_id, tile));
+        self.selected = Some((request.context.game_id, request.context.seat(), tile));
         Box::pin(std::future::ready(Ok(vec![request.reply(action.clone())])))
     }
 }
