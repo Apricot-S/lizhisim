@@ -25,10 +25,6 @@ pub enum TileKind {
 }
 
 impl TileKind {
-    pub const fn index(self) -> usize {
-        self as usize
-    }
-
     #[rustfmt::skip]
     pub const ALL: [Self; 37] = [
         // wanzi
@@ -51,6 +47,10 @@ impl TileKind {
         // hong_baopai
         Self::M0, Self::P0, Self::S0,
     ];
+
+    pub const fn index(self) -> usize {
+        self as usize
+    }
 
     pub const fn is_hong_baopai(self) -> bool {
         matches!(self, Self::M0 | Self::P0 | Self::S0)
