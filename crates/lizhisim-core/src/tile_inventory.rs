@@ -4,6 +4,8 @@
 
 use core::marker::PhantomData;
 
+use thiserror::Error;
+
 use crate::{PlayerCount, TileKind};
 
 /// The number of copies of each tile kind used in a game.
@@ -13,10 +15,13 @@ pub struct TileInventory<P: PlayerCount> {
     players: PhantomData<fn() -> P>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum TileInventoryError {
+    #[error("tile kind {kind:?} is excluded for this player count")]
     ExcludedTile { kind: TileKind },
+    #[error("tile kind {kind:?} has {count} copies, exceeding the limit of four")]
     TooManyCopies { kind: TileKind, count: u16 },
+    #[error("expected {expected} tiles, got {actual}")]
     WrongTotal { expected: usize, actual: usize },
 }
 
