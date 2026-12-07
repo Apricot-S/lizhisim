@@ -6,6 +6,16 @@ use thiserror::Error;
 
 use crate::{Bingpai, BingpaiError, PlayerCount, TileKind};
 
+const HE_CAPACITY: usize = 27;
+
+/// A discarded tile in a player's river.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sipai {
+    pub kind: TileKind,
+    pub is_moqie: bool,
+    pub is_called: bool,
+}
+
 /// A discard from the hand or of the tile just drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dapai {
@@ -19,6 +29,8 @@ pub enum PlayerError {
     AlreadyHasZimopai,
     #[error("the player does not hold {kind:?} as the drawn tile")]
     ZimopaiMismatch { kind: TileKind },
+    #[error("the player's river is full")]
+    HeFull,
     #[error(transparent)]
     Bingpai(#[from] BingpaiError),
 }
@@ -28,6 +40,7 @@ pub enum PlayerError {
 pub struct Player<'a, P: PlayerCount> {
     bingpai: Bingpai<'a, P>,
     zimopai: Option<TileKind>,
+    he: heapless::Vec<Sipai, HE_CAPACITY>,
 }
 
 impl<'a, P: PlayerCount> Player<'a, P> {
@@ -36,6 +49,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         Self {
             bingpai,
             zimopai: None,
+            he: heapless::Vec::new(),
         }
     }
 
@@ -47,6 +61,11 @@ impl<'a, P: PlayerCount> Player<'a, P> {
     /// The separately held drawn tile, if any.
     pub const fn zimopai(&self) -> Option<TileKind> {
         self.zimopai
+    }
+
+    /// The player's discards in chronological order.
+    pub fn he(&self) -> &[Sipai] {
+        &self.he
     }
 
     /// Stores a tile drawn from the wall separately from the concealed hand.
@@ -62,14 +81,19 @@ impl<'a, P: PlayerCount> Player<'a, P> {
 
     /// Discards a tile and folds any retained drawn tile into the concealed hand.
     ///
-    /// Returns an error without changing the hand or drawn tile if the discard
+    /// Returns an error without changing the player's tiles if the discard
     /// cannot be applied. The caller determines whether the player may discard.
     pub fn dapai(&mut self, discard: Dapai) -> Result<(), PlayerError> {
-        match discard {
+        if self.he.is_full() {
+            return Err(PlayerError::HeFull);
+        }
+
+        let (kind, is_moqie) = match discard {
             Dapai::Moqie(kind) => {
                 if self.zimopai != Some(kind) {
                     return Err(PlayerError::ZimopaiMismatch { kind });
                 }
+                (kind, true)
             }
             Dapai::Shouqie(kind) => {
                 self.bingpai.remove(kind)?;
@@ -81,8 +105,18 @@ impl<'a, P: PlayerCount> Player<'a, P> {
                         .expect("the discarded tile was just removed");
                     return Err(error.into());
                 }
+                (kind, false)
             }
-        }
+        };
+
+        self.he
+            .push(Sipai {
+                kind,
+                is_moqie,
+                is_called: false,
+            })
+            .expect("the river has room for the discard");
+
         self.zimopai = None;
         Ok(())
     }
@@ -90,7 +124,8 @@ impl<'a, P: PlayerCount> Player<'a, P> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Bingpai, Dapai, FourPlayer, Player, PlayerError, TileInventory, TileKind};
+    use super::*;
+    use crate::{FourPlayer, TileInventory};
 
     fn inventory() -> TileInventory<FourPlayer> {
         TileInventory::new(TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 }))
@@ -180,6 +215,45 @@ mod tests {
         assert_eq!(
             player.dapai(Dapai::Moqie(TileKind::M2)),
             Err(PlayerError::ZimopaiMismatch { kind: TileKind::M2 })
+        );
+    }
+
+    #[test]
+    fn records_a_moqie_in_the_river() {
+        let inventory = inventory();
+        let mut player = Player::new(dealt_hand(&inventory));
+        player.zimo(TileKind::M1).unwrap();
+        player.dapai(Dapai::Moqie(TileKind::M1)).unwrap();
+        assert_eq!(
+            player.he(),
+            &[Sipai {
+                kind: TileKind::M1,
+                is_moqie: true,
+                is_called: false,
+            }]
+        );
+    }
+
+    #[test]
+    fn leaves_the_river_empty_after_an_invalid_discard() {
+        let inventory = inventory();
+        let mut player = Player::new(dealt_hand(&inventory));
+        player.dapai(Dapai::Moqie(TileKind::M1)).unwrap_err();
+        assert!(player.he().is_empty());
+    }
+
+    #[test]
+    fn rejects_the_twenty_eighth_discard() {
+        let inventory = inventory();
+        let mut player = Player::new(dealt_hand(&inventory));
+        for _ in 0..27 {
+            player.zimo(TileKind::M1).unwrap();
+            player.dapai(Dapai::Moqie(TileKind::M1)).unwrap();
+        }
+        player.zimo(TileKind::M1).unwrap();
+        assert_eq!(
+            player.dapai(Dapai::Moqie(TileKind::M1)),
+            Err(PlayerError::HeFull)
         );
     }
 }

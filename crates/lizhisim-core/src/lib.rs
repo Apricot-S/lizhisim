@@ -14,7 +14,7 @@ mod tile_inventory;
 
 pub use bingpai::{Bingpai, BingpaiError};
 pub use bipai::{Bipai, BipaiError, SequentialBipai};
-pub use player::{Dapai, Player, PlayerError};
+pub use player::{Dapai, Player, PlayerError, Sipai};
 pub use player_count::{FourPlayer, PlayerCount, ThreePlayer};
 pub use seat::Seat;
 pub use tile::{TileCounts, TileKind};

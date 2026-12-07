@@ -80,7 +80,6 @@ pub fn run_normal_4p(
     let waker = Waker::from(Arc::new(RunWake(thread::current())));
     let mut cx = Context::from_waker(&waker);
     let mut decision = None;
-    let mut first_discard = None;
     let mut second_turn = false;
     let actions = opening_discards(players[0].bingpai());
     loop {
@@ -140,11 +139,10 @@ pub fn run_normal_4p(
             players[0]
                 .dapai(Dapai::Shouqie(tile))
                 .expect("a legal discard must be in the dealer's hand");
-            first_discard = Some(tile);
             decision = None;
         }
         if !second_turn
-            && let Some(discard) = first_discard
+            && let Some(discard) = players[0].he().last().map(|sipai| sipai.kind)
             && !pending.iter().any(|(seat, ..)| *seat == 1)
         {
             // Continue without calls until discard reactions are implemented.
