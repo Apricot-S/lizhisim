@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use crate::{
     Action, AgentContext, AgentRegistry, Agents4, Bingpai, Bipai, Dapai, DecisionRequest,
-    FourPlayer, Observation, RecordSink, RunError, Seat, SequentialBipai, Settings, StopHandle,
-    TileInventory, TileKind,
+    FourPlayer, Observation, Player, RecordSink, RunError, Seat, SequentialBipai, Settings,
+    StopHandle, TileInventory, TileKind,
 };
 
 struct RunWake(thread::Thread);
@@ -59,6 +59,7 @@ pub fn run_normal_4p(
     hands[0]
         .add(dealer_tile)
         .expect("dealer tile comes from the same wall");
+    let mut players = hands.map(Player::new);
     let mut pending = Vec::with_capacity(4);
     for (seat, index) in order.into_iter().enumerate() {
         if stop.is_requested() {
@@ -81,7 +82,7 @@ pub fn run_normal_4p(
     let mut decision = None;
     let mut first_discard = None;
     let mut second_turn = false;
-    let actions = opening_discards(&hands[0]);
+    let actions = opening_discards(players[0].bingpai());
     loop {
         if stop.is_requested() {
             return Err(RunError::UserStop);
@@ -94,7 +95,7 @@ pub fn run_normal_4p(
                 Poll::Ready(result) => {
                     result.map_err(RunError::StartNotification)?;
                     if !*round_started {
-                        let obs = opening_observation(&hands[*seat]);
+                        let obs = opening_observation(&players[*seat]);
                         *notification = registry
                             .get_mut(*handle)
                             .ok_or(RunError::ForeignAgentHandle)?
@@ -105,7 +106,7 @@ pub fn run_normal_4p(
                     if *seat == 0 {
                         let request = DecisionRequest {
                             context: opening_context(*seat),
-                            observation: opening_observation(&hands[*seat]),
+                            observation: opening_observation(&players[*seat]),
                             request_id: 0,
                             legal_actions: actions.clone(),
                         };
@@ -136,8 +137,8 @@ pub fn run_normal_4p(
             let Action::Dapai(Dapai::Shouqie(tile)) = reply.action else {
                 return Err(RunError::InvalidDecision);
             };
-            hands[0]
-                .remove(tile)
+            players[0]
+                .dapai(Dapai::Shouqie(tile))
                 .expect("a legal discard must be in the dealer's hand");
             first_discard = Some(tile);
             decision = None;
@@ -150,12 +151,12 @@ pub fn run_normal_4p(
             let drawn = wall
                 .zimo(opening_context(1).seat)
                 .expect("wall contains the second seat's first tile");
-            let mut legal_actions = opening_discards(&hands[1]);
+            players[1]
+                .zimo(drawn)
+                .expect("the second seat has not drawn yet");
+            let mut legal_actions = opening_discards(players[1].bingpai());
             legal_actions.push(Action::Dapai(Dapai::Moqie(drawn)));
-            hands[1]
-                .add(drawn)
-                .expect("drawn tile comes from the same wall");
-            let mut observation = opening_observation(&hands[1]);
+            let mut observation = opening_observation(&players[1]);
             observation.rivers[0].push(discard);
             let request = DecisionRequest {
                 context: opening_context(1),
@@ -183,11 +184,16 @@ fn opening_context(seat: usize) -> AgentContext<FourPlayer> {
     }
 }
 
-fn opening_observation(hand: &Bingpai<'_, FourPlayer>) -> Observation<FourPlayer> {
+fn opening_observation(player: &Player<'_, FourPlayer>) -> Observation<FourPlayer> {
+    let drawn = player.zimopai();
     Observation {
         hand: TileKind::ALL
             .into_iter()
-            .flat_map(|kind| std::iter::repeat_n(kind, usize::from(hand.count(kind))))
+            .flat_map(|kind| {
+                let count =
+                    usize::from(player.bingpai().count(kind)) + usize::from(drawn == Some(kind));
+                std::iter::repeat_n(kind, count)
+            })
             .collect(),
         rivers: Default::default(),
         players: PhantomData,
