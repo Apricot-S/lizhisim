@@ -37,8 +37,8 @@ pub fn run_normal_4p(
 ) -> Result<(), RunError> {
     let slots = match agents {
         Agents4::Independent(slots) => slots,
-        Agents4::OneVsThree([a, b]) => [a, b, b, b],
-        Agents4::TwoVsTwo([a, b]) => [a, a, b, b],
+        Agents4::OneVsThree { one, three } => [one, three, three, three],
+        Agents4::TwoVsTwo { first, second } => [first, first, second, second],
     };
     if slots.iter().any(|slot| !registry.contains(*slot)) {
         return Err(RunError::ForeignAgentHandle);

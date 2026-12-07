@@ -131,9 +131,14 @@ pub trait Agent<P: PlayerCount>: Send {
 /// Logical participants or groups, before their assignment to seats.
 pub enum Agents4 {
     Independent([AgentHandle<FourPlayer>; 4]),
-    /// The first group takes one seat and the second takes three.
-    OneVsThree([AgentHandle<FourPlayer>; 2]),
-    TwoVsTwo([AgentHandle<FourPlayer>; 2]),
+    OneVsThree {
+        one: AgentHandle<FourPlayer>,
+        three: AgentHandle<FourPlayer>,
+    },
+    TwoVsTwo {
+        first: AgentHandle<FourPlayer>,
+        second: AgentHandle<FourPlayer>,
+    },
 }
 
 /// Settings for a normal run.
