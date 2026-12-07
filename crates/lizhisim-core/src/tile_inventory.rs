@@ -41,6 +41,7 @@ impl<P: PlayerCount> TileInventory<P> {
                 return Err(TileInventoryError::TooManyCopies { kind, count });
             }
         }
+
         let actual = counts.iter().copied().map(usize::from).sum();
         if actual != P::TILE_TOTAL {
             return Err(TileInventoryError::WrongTotal {
@@ -48,6 +49,7 @@ impl<P: PlayerCount> TileInventory<P> {
                 actual,
             });
         }
+
         Ok(Self {
             counts,
             players: PhantomData,
