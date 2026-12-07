@@ -4,11 +4,13 @@
 
 #![no_std]
 
+mod bingpai;
 mod player_count;
 mod seat;
 mod tile;
 mod tile_inventory;
 
+pub use bingpai::{Bingpai, BingpaiError};
 pub use player_count::{FourPlayer, PlayerCount, ThreePlayer};
 pub use seat::Seat;
 pub use tile::TileKind;
