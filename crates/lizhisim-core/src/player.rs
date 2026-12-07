@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: MIT
 // This file is part of https://github.com/Apricot-S/lizhisim
 
+use thiserror::Error;
+
 use crate::{Bingpai, PlayerCount, TileKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum PlayerError {
+    #[error("the player already holds a drawn tile")]
+    AlreadyHasZimopai,
+}
 
 /// One seat's tiles during a round.
 #[derive(Debug)]
@@ -29,11 +37,22 @@ impl<'a, P: PlayerCount> Player<'a, P> {
     pub const fn zimopai(&self) -> Option<TileKind> {
         self.zimopai
     }
+
+    /// Stores a tile drawn from the wall separately from the concealed hand.
+    ///
+    /// Returns an error if a drawn tile is already held.
+    pub fn zimo(&mut self, tile: TileKind) -> Result<(), PlayerError> {
+        if self.zimopai.is_some() {
+            return Err(PlayerError::AlreadyHasZimopai);
+        }
+        self.zimopai = Some(tile);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::{Bingpai, FourPlayer, Player, TileInventory, TileKind};
+    use crate::{Bingpai, FourPlayer, Player, PlayerError, TileInventory, TileKind};
 
     fn inventory() -> TileInventory<FourPlayer> {
         TileInventory::new(TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 }))
@@ -64,5 +83,33 @@ mod tests {
     fn starts_without_a_drawn_tile() {
         let inventory = inventory();
         assert_eq!(Player::new(dealt_hand(&inventory)).zimopai(), None);
+    }
+
+    #[test]
+    fn stores_the_drawn_tile() {
+        let inventory = inventory();
+        let mut player = Player::new(dealt_hand(&inventory));
+        player.zimo(TileKind::M1).unwrap();
+        assert_eq!(player.zimopai(), Some(TileKind::M1));
+    }
+
+    #[test]
+    fn rejects_a_second_draw() {
+        let inventory = inventory();
+        let mut player = Player::new(dealt_hand(&inventory));
+        player.zimo(TileKind::M1).unwrap();
+        assert_eq!(
+            player.zimo(TileKind::M2),
+            Err(PlayerError::AlreadyHasZimopai)
+        );
+    }
+
+    #[test]
+    fn retains_the_first_drawn_tile_after_a_second_draw_fails() {
+        let inventory = inventory();
+        let mut player = Player::new(dealt_hand(&inventory));
+        player.zimo(TileKind::M1).unwrap();
+        let _ = player.zimo(TileKind::M2);
+        assert_eq!(player.zimopai(), Some(TileKind::M1));
     }
 }
