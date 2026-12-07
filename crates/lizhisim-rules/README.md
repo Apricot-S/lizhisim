@@ -1,5 +1,5 @@
 # lizhisim-rules
 
-再設計前のルール設定実装を調査用に保持している crate です。新設計のルール表現・依存方向の規範ではありません。
+再設計したルールを実装するための crate です。現在は空のライブラリです。
 
-現在の作業範囲と設計案は[再設計レビュー資料](../../docs/redesign/README.md)を参照してください。
+旧実装は [保管したソース](../../docs/redesign/legacy-source/lizhisim-rules/src/) を参照してください。

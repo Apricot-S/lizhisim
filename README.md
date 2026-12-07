@@ -2,7 +2,7 @@
 
 AI / reinforcement learning 用途を主目的とする、日本式リーチ麻雀 simulator の Rust プロジェクトです。
 
-現在はゼロからの再設計レビュー中です。Rust の新規実装は開始していません。既存コードは参考資料として残していますが、その型・crate 構成・API・実装方針を新設計へ引き継ぐ前提はありません。
+再設計に基づく実装を進めています。旧 core・rules の実装は [旧ソース](docs/redesign/legacy-source/) に保管しています。
 
 重視するのは、決定的で再現可能な simulation、高スループット、並列実行、非同期 agent interaction、複数 ruleset、再生可能性、game mechanics と rule-dependent behavior の明確な分離、テスト容易性です。
 

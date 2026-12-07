@@ -5,15 +5,17 @@
 mod normal;
 mod registry;
 
-pub use lizhisim_core::*;
-pub use normal::run_normal_4p;
-pub use registry::{AgentHandle, AgentRegistry};
-
 use std::error::Error;
 use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+pub use lizhisim_core::*;
+pub use lizhisim_rules as rules;
+
+pub use crate::normal::run_normal_4p;
+pub use crate::registry::{AgentHandle, AgentRegistry};
 
 mod sealed {
     pub trait Sealed {}
@@ -101,6 +103,13 @@ pub struct DecisionRequest<P: PlayerCount> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Dapai(Dapai),
+}
+
+/// A discard from the hand or of the tile just drawn.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum Dapai {
+    Moqie(TileKind),
+    Shouqie(TileKind),
 }
 
 impl<P: PlayerCount> DecisionRequest<P> {
@@ -213,10 +222,6 @@ impl RunError {
     pub fn is_user_stop(&self) -> bool {
         matches!(self, Self::UserStop)
     }
-}
-
-pub mod rules {
-    pub use lizhisim_rules::*;
 }
 
 #[cfg(test)]

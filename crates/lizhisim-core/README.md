@@ -1,5 +1,5 @@
 # lizhisim-core
 
-再設計前の実装を調査用に保持している crate です。新設計の境界・公開 API の規範ではありません。
+再設計の出発点として牌種（TileKind）を提供します。
 
-現在の作業範囲と設計案は[再設計レビュー資料](../../docs/redesign/README.md)を参照してください。
+旧実装は [保管したソース](../../docs/redesign/legacy-source/lizhisim-core/src/) を参照してください。
