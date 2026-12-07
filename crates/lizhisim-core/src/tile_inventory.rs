@@ -65,24 +65,50 @@ mod tests {
     use super::*;
     use crate::{FourPlayer, ThreePlayer};
 
+    fn four_player_counts() -> [u8; TileKind::ALL.len()] {
+        TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 })
+    }
+
+    fn three_player_counts() -> [u8; TileKind::ALL.len()] {
+        let mut counts = four_player_counts();
+        for kind in [
+            TileKind::M2,
+            TileKind::M3,
+            TileKind::M4,
+            TileKind::M5,
+            TileKind::M6,
+            TileKind::M7,
+            TileKind::M8,
+        ] {
+            counts[kind.index()] = 0;
+        }
+        counts
+    }
+
     #[test]
-    fn enforces_wall_composition_for_each_player_count() {
-        let mut counts = [4; TileKind::ALL.len()];
-        for kind in [TileKind::M0, TileKind::P0, TileKind::S0] {
-            counts[kind.index()] = 0;
-        }
-        assert!(TileInventory::<FourPlayer>::new(counts).is_ok());
-        for &kind in ThreePlayer::EXCLUDED_TILES {
-            counts[kind.index()] = 0;
-        }
-        assert!(TileInventory::<ThreePlayer>::new(counts).is_ok());
+    fn accepts_four_player_wall() {
+        assert!(TileInventory::<FourPlayer>::new(four_player_counts()).is_ok());
+    }
+
+    #[test]
+    fn accepts_three_player_wall() {
+        assert!(TileInventory::<ThreePlayer>::new(three_player_counts()).is_ok());
+    }
+
+    #[test]
+    fn rejects_wrong_total_for_four_players() {
         assert_eq!(
-            TileInventory::<FourPlayer>::new(counts),
+            TileInventory::<FourPlayer>::new(three_player_counts()),
             Err(TileInventoryError::WrongTotal {
                 expected: 136,
                 actual: 108
             }),
         );
+    }
+
+    #[test]
+    fn rejects_red_five_manzu_for_three_players() {
+        let mut counts = three_player_counts();
         counts[TileKind::M1.index()] -= 1;
         counts[TileKind::M0.index()] = 1;
         assert_eq!(
