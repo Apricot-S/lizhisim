@@ -1,0 +1,165 @@
+// SPDX-FileCopyrightText: 2026 Apricot S.
+// SPDX-License-Identifier: MIT
+// This file is part of https://github.com/Apricot-S/lizhisim
+
+use std::hash::{BuildHasher, RandomState};
+use std::marker::PhantomData;
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread;
+use std::time::Duration;
+
+use crate::{
+    Action, AgentContext, AgentRegistry, Agents4, Dapai, DecisionRequest, FourPlayer, Observation,
+    RecordSink, RunError, Settings, StopHandle, TileKind,
+};
+
+struct RunWake(thread::Thread);
+
+impl Wake for RunWake {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Starts one normal four-player game. Round progression is pending.
+/// The record and success payloads are temporarily unit types.
+pub fn run_normal_4p(
+    _settings: Settings,
+    registry: &mut AgentRegistry<'_, FourPlayer>,
+    agents: Agents4,
+    _sink: &mut dyn RecordSink<()>,
+    stop: StopHandle,
+) -> Result<(), RunError> {
+    let slots = match agents {
+        Agents4::Independent(slots) => slots,
+        Agents4::OneVsThree([a, b]) => [a, b, b, b],
+        Agents4::TwoVsTwo([a, b]) => [a, a, b, b],
+    };
+    if slots.iter().any(|slot| slot.registry_id != registry.id) {
+        return Err(RunError::ForeignAgentHandle);
+    }
+
+    let random = RandomState::new();
+    let mut order = [0, 1, 2, 3];
+    order.sort_by_key(|slot| random.hash_one(slot));
+    let hands = opening_hands();
+    let mut pending = Vec::with_capacity(4);
+    for (seat, index) in order.into_iter().enumerate() {
+        if stop.is_requested() {
+            return Err(RunError::UserStop);
+        }
+        let agent = slots[index].index;
+        pending.push((
+            seat,
+            agent,
+            registry.agents[agent].start_game(opening_context(seat)),
+            false,
+        ));
+    }
+
+    let waker = Waker::from(Arc::new(RunWake(thread::current())));
+    let mut cx = Context::from_waker(&waker);
+    let mut decision = None;
+    let actions = opening_discards(&hands[0]);
+    loop {
+        if stop.is_requested() {
+            return Err(RunError::UserStop);
+        }
+        let mut i = 0;
+        while i < pending.len() {
+            let (seat, agent, notification, round_started) = &mut pending[i];
+            match notification.as_mut().poll(&mut cx) {
+                Poll::Pending => i += 1,
+                Poll::Ready(result) => {
+                    result.map_err(RunError::StartNotification)?;
+                    if !*round_started {
+                        let obs = Observation {
+                            hand: hands[*seat].clone(),
+                            players: PhantomData,
+                        };
+                        *notification =
+                            registry.agents[*agent].start_round(opening_context(*seat), obs);
+                        *round_started = true;
+                        continue;
+                    }
+                    if *seat == 0 {
+                        let request = DecisionRequest {
+                            context: opening_context(*seat),
+                            request_id: 0,
+                            legal_actions: actions.clone(),
+                        };
+                        decision = Some(registry.agents[*agent].decide(vec![request]));
+                    }
+                    drop(pending.swap_remove(i));
+                }
+            }
+        }
+        if let Some(answer) = &mut decision
+            && let Poll::Ready(result) = answer.as_mut().poll(&mut cx)
+        {
+            let replies = result.map_err(RunError::Decision)?;
+            if !matches!(replies.as_slice(), [reply] if reply.request_id == 0 && actions.contains(&reply.action))
+            {
+                return Err(RunError::InvalidDecision);
+            }
+            break;
+        }
+        thread::park_timeout(Duration::from_millis(50));
+    }
+    Err(RunError::NotImplemented)
+}
+
+fn opening_context(seat: usize) -> AgentContext<FourPlayer> {
+    AgentContext {
+        game_id: 0,
+        seat_index: seat as u8,
+        players: PhantomData,
+    }
+}
+
+fn opening_hands() -> [Vec<TileKind>; 4] {
+    // Use the same provisional shuffle strategy as for seat assignment.
+    let random = RandomState::new();
+    let mut wall: Vec<_> = (0..136).collect();
+    wall.sort_by_cached_key(|tile| random.hash_one(tile));
+    let mut hands: [Vec<_>; 4] = std::array::from_fn(|_| Vec::with_capacity(14));
+    for (i, tile) in wall.into_iter().take(53).enumerate() {
+        let seat = if i < 48 { (i / 4) % 4 } else { i % 4 };
+        hands[seat].push(TileKind::ALL[tile / 4]);
+    }
+    hands
+}
+
+fn opening_discards(hand: &[TileKind]) -> Vec<Action> {
+    let mut actions = Vec::new();
+    for &tile in hand {
+        let discard = Action::Dapai(Dapai::Shouqie(tile));
+        if !actions.contains(&discard) {
+            actions.push(discard);
+        }
+    }
+    actions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_discards_collapse_repeated_tiles() {
+        use TileKind::{M1, P2};
+        assert_eq!(
+            opening_discards(&[M1, M1, P2]),
+            vec![
+                Action::Dapai(Dapai::Shouqie(M1)),
+                Action::Dapai(Dapai::Shouqie(P2))
+            ]
+        );
+        assert_eq!(opening_hands().each_ref().map(Vec::len), [14, 13, 13, 13]);
+    }
+}
