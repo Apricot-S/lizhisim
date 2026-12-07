@@ -69,13 +69,6 @@ pub enum Action {
     Dapai(Dapai),
 }
 
-/// A discard from the hand or of the tile just drawn.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum Dapai {
-    Moqie(TileKind),
-    Shouqie(TileKind),
-}
-
 impl<P: PlayerCount> DecisionRequest<P> {
     pub fn observation(&self) -> &Observation<P> {
         &self.observation

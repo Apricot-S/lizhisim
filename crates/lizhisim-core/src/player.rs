@@ -4,12 +4,23 @@
 
 use thiserror::Error;
 
-use crate::{Bingpai, PlayerCount, TileKind};
+use crate::{Bingpai, BingpaiError, PlayerCount, TileKind};
+
+/// A discard from the hand or of the tile just drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dapai {
+    Moqie(TileKind),
+    Shouqie(TileKind),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum PlayerError {
     #[error("the player already holds a drawn tile")]
     AlreadyHasZimopai,
+    #[error("the player does not hold {kind:?} as the drawn tile")]
+    ZimopaiMismatch { kind: TileKind },
+    #[error(transparent)]
+    Bingpai(#[from] BingpaiError),
 }
 
 /// One seat's tiles during a round.
@@ -48,11 +59,39 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         self.zimopai = Some(tile);
         Ok(())
     }
+
+    /// Discards a tile and folds any retained drawn tile into the concealed hand.
+    ///
+    /// Returns an error without changing the hand or drawn tile if the discard
+    /// cannot be applied. The caller determines whether the player may discard.
+    pub fn dapai(&mut self, discard: Dapai) -> Result<(), PlayerError> {
+        match discard {
+            Dapai::Moqie(kind) => {
+                if self.zimopai != Some(kind) {
+                    return Err(PlayerError::ZimopaiMismatch { kind });
+                }
+            }
+            Dapai::Shouqie(kind) => {
+                if self.bingpai.count(kind) == 0 {
+                    return Err(BingpaiError::TileNotPresent { kind }.into());
+                }
+                // Exchanging identical tiles leaves the counts unchanged.
+                if self.zimopai != Some(kind) {
+                    if let Some(drawn) = self.zimopai {
+                        self.bingpai.add(drawn)?;
+                    }
+                    self.bingpai.remove(kind)?;
+                }
+            }
+        }
+        self.zimopai = None;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::{Bingpai, FourPlayer, Player, PlayerError, TileInventory, TileKind};
+    use crate::{Bingpai, Dapai, FourPlayer, Player, PlayerError, TileInventory, TileKind};
 
     fn inventory() -> TileInventory<FourPlayer> {
         TileInventory::new(TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 }))
@@ -111,5 +150,37 @@ mod tests {
         player.zimo(TileKind::M1).unwrap();
         let _ = player.zimo(TileKind::M2);
         assert_eq!(player.zimopai(), Some(TileKind::M1));
+    }
+
+    #[test]
+    fn folds_the_drawn_tile_into_the_hand_after_shouqie() {
+        let inventory = inventory();
+        let mut player = Player::new(dealt_hand(&inventory));
+        let mut expected = *player.bingpai().counts();
+        expected[TileKind::M1.index()] -= 1;
+        expected[TileKind::M2.index()] += 1;
+        player.zimo(TileKind::M2).unwrap();
+        player.dapai(Dapai::Shouqie(TileKind::M1)).unwrap();
+        assert_eq!(player.bingpai().counts(), &expected);
+    }
+
+    #[test]
+    fn clears_the_drawn_tile_after_moqie() {
+        let inventory = inventory();
+        let mut player = Player::new(dealt_hand(&inventory));
+        player.zimo(TileKind::M1).unwrap();
+        player.dapai(Dapai::Moqie(TileKind::M1)).unwrap();
+        assert_eq!(player.zimopai(), None);
+    }
+
+    #[test]
+    fn rejects_moqie_of_a_different_tile() {
+        let inventory = inventory();
+        let mut player = Player::new(dealt_hand(&inventory));
+        player.zimo(TileKind::M1).unwrap();
+        assert_eq!(
+            player.dapai(Dapai::Moqie(TileKind::M2)),
+            Err(PlayerError::ZimopaiMismatch { kind: TileKind::M2 })
+        );
     }
 }
