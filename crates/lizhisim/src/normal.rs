@@ -26,7 +26,7 @@ impl Wake for RunWake {
     }
 }
 
-/// Starts one normal four-player game. Round progression is pending.
+/// Starts one normal four-player game and advances to the second turn.
 /// The record and success payloads are temporarily unit types.
 pub fn run_normal_4p(
     _settings: Settings,
@@ -47,7 +47,8 @@ pub fn run_normal_4p(
     let random = RandomState::new();
     let mut order = [0, 1, 2, 3];
     order.sort_by_key(|slot| random.hash_one(slot));
-    let hands = opening_hands();
+    let mut wall = opening_wall();
+    let mut hands = opening_hands(&mut wall);
     let mut pending = Vec::with_capacity(4);
     for (seat, index) in order.into_iter().enumerate() {
         if stop.is_requested() {
@@ -68,6 +69,8 @@ pub fn run_normal_4p(
     let waker = Waker::from(Arc::new(RunWake(thread::current())));
     let mut cx = Context::from_waker(&waker);
     let mut decision = None;
+    let mut first_discard = None;
+    let mut second_turn = false;
     let actions = opening_discards(&hands[0]);
     loop {
         if stop.is_requested() {
@@ -111,15 +114,54 @@ pub fn run_normal_4p(
             && let Poll::Ready(result) = answer.as_mut().poll(&mut cx)
         {
             let replies = result.map_err(RunError::Decision)?;
-            if !matches!(replies.as_slice(), [reply] if reply.request_id == 0 && actions.contains(&reply.action))
-            {
+            if second_turn {
+                return Err(RunError::NotImplemented);
+            }
+            let [reply] = replies.as_slice() else {
+                return Err(RunError::InvalidDecision);
+            };
+            if reply.request_id != 0 || !actions.contains(&reply.action) {
                 return Err(RunError::InvalidDecision);
             }
-            break;
+            let Action::Dapai(Dapai::Shouqie(tile)) = reply.action else {
+                return Err(RunError::InvalidDecision);
+            };
+            let index = hands[0]
+                .iter()
+                .position(|&held| held == tile)
+                .expect("a legal discard must be in the dealer's hand");
+            hands[0].remove(index);
+            first_discard = Some(tile);
+            decision = None;
+        }
+        if !second_turn
+            && let Some(discard) = first_discard
+            && !pending.iter().any(|(seat, ..)| *seat == 1)
+        {
+            // Continue without calls until discard reactions are implemented.
+            let drawn = wall.next().expect("the wall has tiles after the deal");
+            let mut legal_actions = opening_discards(&hands[1]);
+            legal_actions.push(Action::Dapai(Dapai::Moqie(drawn)));
+            hands[1].push(drawn);
+            let mut observation = opening_observation(&hands[1]);
+            observation.rivers[0].push(discard);
+            let request = DecisionRequest {
+                context: opening_context(1),
+                observation,
+                request_id: 1,
+                legal_actions,
+            };
+            decision = Some(
+                registry
+                    .get_mut(slots[order[1]])
+                    .ok_or(RunError::ForeignAgentHandle)?
+                    .decide(vec![request]),
+            );
+            second_turn = true;
+            continue;
         }
         thread::park_timeout(Duration::from_millis(50));
     }
-    Err(RunError::NotImplemented)
 }
 
 fn opening_context(seat: usize) -> AgentContext<FourPlayer> {
@@ -137,15 +179,19 @@ fn opening_observation(hand: &[TileKind]) -> Observation<FourPlayer> {
     }
 }
 
-fn opening_hands() -> [Vec<TileKind>; 4] {
+fn opening_wall() -> impl Iterator<Item = TileKind> {
     // Use the same provisional shuffle strategy as for seat assignment.
     let random = RandomState::new();
     let mut wall: Vec<_> = (0..136).collect();
     wall.sort_by_cached_key(|tile| random.hash_one(tile));
+    wall.into_iter().map(|tile| TileKind::ALL[tile / 4])
+}
+
+fn opening_hands(wall: impl Iterator<Item = TileKind>) -> [Vec<TileKind>; 4] {
     let mut hands: [Vec<_>; 4] = std::array::from_fn(|_| Vec::with_capacity(14));
-    for (i, tile) in wall.into_iter().take(53).enumerate() {
+    for (i, tile) in wall.take(53).enumerate() {
         let seat = if i < 48 { (i / 4) % 4 } else { i % 4 };
-        hands[seat].push(TileKind::ALL[tile / 4]);
+        hands[seat].push(tile);
     }
     hands
 }
@@ -175,6 +221,9 @@ mod tests {
                 Action::Dapai(Dapai::Shouqie(P2))
             ]
         );
-        assert_eq!(opening_hands().each_ref().map(Vec::len), [14, 13, 13, 13]);
+        assert_eq!(
+            opening_hands(opening_wall()).each_ref().map(Vec::len),
+            [14, 13, 13, 13]
+        );
     }
 }
