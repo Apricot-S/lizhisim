@@ -9,7 +9,7 @@ mod bingpai;
 mod bipai;
 mod player;
 mod player_count;
-mod round;
+pub mod round;
 mod seat;
 mod tile;
 mod tile_inventory;

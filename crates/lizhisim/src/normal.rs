@@ -9,10 +9,12 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::Duration;
 
+use lizhisim_core::round::{RoundState, ZimoOutcome};
+
 use crate::{
-    Action, AgentContext, AgentRegistry, Agents4, Bipai, BipaiError, Dapai, DecisionRequest,
-    FourPlayer, Observation, Player, PlayerCount, PlayerError, RecordSink, RoundError, RunError,
-    Seat, SequentialBipai, Settings, StopHandle, TileInventory, TileKind,
+    Action, AgentContext, AgentRegistry, Agents4, DecisionRequest, FourPlayer, Observation, Player,
+    PlayerCount, RecordSink, RunError, Seat, SequentialBipai, Settings, StopHandle, TileInventory,
+    TileKind,
 };
 
 struct RunWake(thread::Thread);
@@ -76,7 +78,7 @@ pub fn run_normal_4p(
     let mut cx = Context::from_waker(&waker);
     let mut request_id = 0;
     let ended = loop {
-        let seat = round.phase.seat;
+        let seat = round.seat();
         let actions: Vec<_> = round.legal_actions().collect();
         let mut decision = None;
         let dapai = loop {
@@ -186,86 +188,6 @@ pub fn run_normal_4p(
     Ok(())
 }
 
-struct AwaitDapai<P: PlayerCount> {
-    seat: Seat<P>,
-}
-
-struct AwaitZimo<P: PlayerCount> {
-    seat: Seat<P>,
-}
-
-struct Ended;
-
-struct RoundState<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> {
-    bipai: B,
-    players: P::Array<Player<'a, P>>,
-    phase: Phase,
-}
-
-impl<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, P, B, Phase> {
-    fn players(&self) -> &P::Array<Player<'a, P>> {
-        &self.players
-    }
-
-    fn transition<Next>(self, phase: Next) -> RoundState<'a, P, B, Next> {
-        RoundState {
-            bipai: self.bipai,
-            players: self.players,
-            phase,
-        }
-    }
-}
-
-impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
-    fn new(mut bipai: B, zhuangjia: Seat<P>) -> Result<Self, RoundError> {
-        let zhuangjia_index = usize::from(zhuangjia.index());
-        let mut hands = bipai.qipai()?;
-        // The deal starts at the dealer, while players are indexed by fixed seat.
-        hands.as_mut().rotate_right(zhuangjia_index);
-        let zimopai = bipai.zimo(zhuangjia)?;
-        hands.as_mut()[zhuangjia_index]
-            .add(zimopai)
-            .map_err(PlayerError::from)?;
-        Ok(Self {
-            bipai,
-            players: P::map_array(hands, Player::new),
-            phase: AwaitDapai { seat: zhuangjia },
-        })
-    }
-
-    fn legal_actions(&self) -> impl Iterator<Item = Action> {
-        let player = &self.players.as_ref()[usize::from(self.phase.seat.index())];
-        player.dapai_candidates().map(Action::Dapai)
-    }
-
-    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, B, AwaitZimo<P>>, RoundError> {
-        let index = usize::from(self.phase.seat.index());
-        self.players.as_mut()[index].dapai(dapai)?;
-        let next = (index + 1) % P::COUNT;
-        let seat = Seat::from_index(next as u8).expect("the next seat must be in range");
-        Ok(self.transition(AwaitZimo { seat }))
-    }
-}
-
-enum ZimoOutcome<'a, P: PlayerCount, B: Bipai<'a, P>> {
-    Drew(RoundState<'a, P, B, AwaitDapai<P>>),
-    Ended(RoundState<'a, P, B, Ended>),
-}
-
-impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitZimo<P>> {
-    fn zimo(mut self) -> Result<ZimoOutcome<'a, P, B>, RoundError> {
-        let seat = self.phase.seat;
-        match self.bipai.zimo(seat) {
-            Ok(tile) => {
-                self.players.as_mut()[usize::from(seat.index())].zimo(tile)?;
-                Ok(ZimoOutcome::Drew(self.transition(AwaitDapai { seat })))
-            }
-            Err(BipaiError::LiveWallExhausted) => Ok(ZimoOutcome::Ended(self.transition(Ended))),
-            Err(error) => Err(error.into()),
-        }
-    }
-}
-
 fn opening_context<P: PlayerCount>(seat: Seat<P>) -> AgentContext<P> {
     AgentContext { game_id: 0, seat }
 }
@@ -307,36 +229,4 @@ fn opening_bipai(inventory: &TileInventory<FourPlayer>) -> Vec<TileKind> {
         .collect();
     bipai.sort_by_cached_key(|(index, _)| random.hash_one(index));
     bipai.into_iter().map(|(_, kind)| kind).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn deals_from_the_zhuangjia_and_keeps_players_in_fixed_seat_order() {
-        let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
-        let inventory = TileInventory::<FourPlayer>::new(counts).unwrap();
-        let tiles: Vec<_> = TileKind::ALL
-            .into_iter()
-            .flat_map(|kind| std::iter::repeat_n(kind, usize::from(inventory.count(kind))))
-            .collect();
-        let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
-        let zhuangjia = Seat::from_index(3).unwrap();
-        let round = RoundState::new(bipai, zhuangjia).unwrap();
-
-        assert_eq!(round.phase.seat, zhuangjia);
-        for (offset, kind) in TileKind::ALL[..4].iter().copied().enumerate() {
-            let seat = (3 + offset) % 4;
-            assert_eq!(round.players[seat].bingpai().count(kind), 4);
-        }
-        assert_eq!(round.players[3].bingpai().count(tiles[52]), 1);
-
-        let awaiting_draw = round.dapai(Dapai::Shouqie(tiles[0])).unwrap();
-        let ZimoOutcome::Drew(next_turn) = awaiting_draw.zimo().unwrap() else {
-            panic!("the next seat should draw from the live wall");
-        };
-        assert_eq!(next_turn.phase.seat.index(), 0);
-        assert_eq!(next_turn.players[0].zimopai(), Some(tiles[53]));
-    }
 }
