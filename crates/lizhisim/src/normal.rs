@@ -12,7 +12,7 @@ use std::time::Duration;
 use crate::{
     Action, AgentContext, AgentRegistry, Agents4, Bingpai, Bipai, BipaiError, Dapai,
     DecisionRequest, FourPlayer, Observation, Player, PlayerCount, PlayerError, RecordSink,
-    RunError, Seat, SequentialBipai, Settings, StopHandle, TileInventory, TileKind,
+    RoundError, RunError, Seat, SequentialBipai, Settings, StopHandle, TileInventory, TileKind,
 };
 
 struct RunWake(thread::Thread);
@@ -222,7 +222,7 @@ impl<'a, B: Bipai<'a, FourPlayer>, Phase> RoundState<'a, FourPlayer, B, Phase> {
 }
 
 impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
-    fn new(mut bipai: B, zhuangjia: Seat<P>) -> Result<Self, RunError> {
+    fn new(mut bipai: B, zhuangjia: Seat<P>) -> Result<Self, RoundError> {
         let zhuangjia_index = usize::from(zhuangjia.index());
         let mut hands = bipai.qipai()?;
         // The deal starts at the dealer, while players are indexed by fixed seat.
@@ -247,7 +247,7 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
         actions
     }
 
-    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, B, AwaitZimo<P>>, RunError> {
+    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, B, AwaitZimo<P>>, RoundError> {
         let index = usize::from(self.phase.seat.index());
         self.players.as_mut()[index].dapai(dapai)?;
         let next = (index + 1) % P::COUNT;
@@ -262,7 +262,7 @@ enum ZimoOutcome<'a, P: PlayerCount, B: Bipai<'a, P>> {
 }
 
 impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitZimo<P>> {
-    fn zimo(mut self) -> Result<ZimoOutcome<'a, P, B>, RunError> {
+    fn zimo(mut self) -> Result<ZimoOutcome<'a, P, B>, RoundError> {
         let seat = self.phase.seat;
         match self.bipai.zimo(seat) {
             Ok(tile) => {

@@ -188,8 +188,8 @@ pub enum RunError {
     TileInventory(#[from] TileInventoryError),
     #[error("the wall operation failed")]
     Bipai(#[from] BipaiError),
-    #[error("the player operation failed")]
-    Player(#[from] PlayerError),
+    #[error("the round operation failed")]
+    Round(#[from] RoundError),
     #[error("the operation is not implemented")]
     NotImplemented,
 }
