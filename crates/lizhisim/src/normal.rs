@@ -227,9 +227,9 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
         let mut hands = bipai.qipai()?;
         // The deal starts at the dealer, while players are indexed by fixed seat.
         hands.as_mut().rotate_right(zhuangjia_index);
-        let zhuangjia_tile = bipai.zimo(zhuangjia)?;
+        let zimopai = bipai.zimo(zhuangjia)?;
         hands.as_mut()[zhuangjia_index]
-            .add(zhuangjia_tile)
+            .add(zimopai)
             .map_err(PlayerError::from)?;
         Ok(Self {
             bipai,
