@@ -13,11 +13,24 @@ mod sealed {
 /// ```compile_fail,E0277
 /// struct CustomCount;
 /// // This implementation fails to compile because PlayerCount is sealed.
-/// impl lizhisim_core::PlayerCount for CustomCount {}
+/// impl lizhisim_core::PlayerCount for CustomCount {
+///     type Array<T> = [T; 4];
+///     const COUNT: usize = 4;
+///
+///     fn map_array<T, U>(array: Self::Array<T>, f: impl FnMut(T) -> U) -> Self::Array<U> {
+///         array.map(f)
+///     }
+/// }
 /// ```
 pub trait PlayerCount: sealed::Sealed {
+    /// A fixed-size array containing one value per seat.
+    type Array<T>: AsRef<[T]> + AsMut<[T]>;
+
     /// The number of seats in a game.
     const COUNT: usize;
+
+    /// Transforms the value in each seat while preserving seat order.
+    fn map_array<T, U>(array: Self::Array<T>, f: impl FnMut(T) -> U) -> Self::Array<U>;
 }
 
 /// Type-level marker for a four-player game.
@@ -27,7 +40,12 @@ pub enum FourPlayer {}
 impl sealed::Sealed for FourPlayer {}
 
 impl PlayerCount for FourPlayer {
+    type Array<T> = [T; 4];
     const COUNT: usize = 4;
+
+    fn map_array<T, U>(array: Self::Array<T>, f: impl FnMut(T) -> U) -> Self::Array<U> {
+        array.map(f)
+    }
 }
 
 /// Type-level marker for a three-player game.
@@ -37,5 +55,10 @@ pub enum ThreePlayer {}
 impl sealed::Sealed for ThreePlayer {}
 
 impl PlayerCount for ThreePlayer {
+    type Array<T> = [T; 3];
     const COUNT: usize = 3;
+
+    fn map_array<T, U>(array: Self::Array<T>, f: impl FnMut(T) -> U) -> Self::Array<U> {
+        array.map(f)
+    }
 }

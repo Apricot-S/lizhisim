@@ -186,14 +186,14 @@ struct AwaitZimo {
 
 struct Ended;
 
-struct RoundState<'a, P: PlayerCount, B: Bipai<P>, Phase, const N: usize> {
+struct RoundState<'a, P: PlayerCount, B: Bipai<P>, Phase> {
     bipai: B,
-    players: [Player<'a, P>; N],
+    players: P::Array<Player<'a, P>>,
     phase: Phase,
 }
 
-impl<'a, P: PlayerCount, B: Bipai<P>, Phase, const N: usize> RoundState<'a, P, B, Phase, N> {
-    fn transition<Next>(self, phase: Next) -> RoundState<'a, P, B, Next, N> {
+impl<'a, P: PlayerCount, B: Bipai<P>, Phase> RoundState<'a, P, B, Phase> {
+    fn transition<Next>(self, phase: Next) -> RoundState<'a, P, B, Next> {
         RoundState {
             bipai: self.bipai,
             players: self.players,
@@ -202,7 +202,7 @@ impl<'a, P: PlayerCount, B: Bipai<P>, Phase, const N: usize> RoundState<'a, P, B
     }
 }
 
-impl<B: Bipai<FourPlayer>, Phase> RoundState<'_, FourPlayer, B, Phase, 4> {
+impl<B: Bipai<FourPlayer>, Phase> RoundState<'_, FourPlayer, B, Phase> {
     fn observation(&self, seat: usize) -> Observation<FourPlayer> {
         let mut observation = opening_observation(&self.players[seat]);
         observation.rivers = std::array::from_fn(|index| {
@@ -216,30 +216,25 @@ impl<B: Bipai<FourPlayer>, Phase> RoundState<'_, FourPlayer, B, Phase, 4> {
     }
 }
 
-impl<'a, P: PlayerCount, B: Bipai<P>, const N: usize> RoundState<'a, P, B, AwaitDapai, N> {
+impl<'a, P: PlayerCount, B: Bipai<P>> RoundState<'a, P, B, AwaitDapai> {
     fn new(mut bipai: B) -> Result<Self, RunError>
     where
-        B: Bipai<P, DealtHands = [Bingpai<'a, P>; N]>,
+        B: Bipai<P, DealtHands = P::Array<Bingpai<'a, P>>>,
     {
-        if N != P::COUNT {
-            return Err(RunError::WrongDealtHandCount {
-                expected: P::COUNT,
-                actual: N,
-            });
-        }
-
         let mut hands = bipai.qipai()?;
         let dealer_tile = bipai.zimo(opening_context::<P>(0).seat)?;
-        hands[0].add(dealer_tile).map_err(PlayerError::from)?;
+        hands.as_mut()[0]
+            .add(dealer_tile)
+            .map_err(PlayerError::from)?;
         Ok(Self {
             bipai,
-            players: hands.map(Player::new),
+            players: P::map_array(hands, Player::new),
             phase: AwaitDapai { seat: 0 },
         })
     }
 
     fn legal_actions(&self) -> Vec<Action> {
-        let player = &self.players[self.phase.seat];
+        let player = &self.players.as_ref()[self.phase.seat];
         let mut actions = opening_dapai(player.bingpai());
         if let Some(tile) = player.zimopai() {
             actions.push(Action::Dapai(Dapai::Moqie(tile)));
@@ -247,26 +242,26 @@ impl<'a, P: PlayerCount, B: Bipai<P>, const N: usize> RoundState<'a, P, B, Await
         actions
     }
 
-    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, B, AwaitZimo, N>, RunError> {
+    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, B, AwaitZimo>, RunError> {
         let seat = self.phase.seat;
-        self.players[seat].dapai(dapai)?;
+        self.players.as_mut()[seat].dapai(dapai)?;
         Ok(self.transition(AwaitZimo {
             seat: (seat + 1) % P::COUNT,
         }))
     }
 }
 
-enum ZimoOutcome<'a, P: PlayerCount, B: Bipai<P>, const N: usize> {
-    Drew(RoundState<'a, P, B, AwaitDapai, N>),
-    Ended(RoundState<'a, P, B, Ended, N>),
+enum ZimoOutcome<'a, P: PlayerCount, B: Bipai<P>> {
+    Drew(RoundState<'a, P, B, AwaitDapai>),
+    Ended(RoundState<'a, P, B, Ended>),
 }
 
-impl<'a, P: PlayerCount, B: Bipai<P>, const N: usize> RoundState<'a, P, B, AwaitZimo, N> {
-    fn zimo(mut self) -> Result<ZimoOutcome<'a, P, B, N>, RunError> {
+impl<'a, P: PlayerCount, B: Bipai<P>> RoundState<'a, P, B, AwaitZimo> {
+    fn zimo(mut self) -> Result<ZimoOutcome<'a, P, B>, RunError> {
         let seat = self.phase.seat;
         match self.bipai.zimo(opening_context(seat).seat) {
             Ok(tile) => {
-                self.players[seat].zimo(tile)?;
+                self.players.as_mut()[seat].zimo(tile)?;
                 Ok(ZimoOutcome::Drew(self.transition(AwaitDapai { seat })))
             }
             Err(BipaiError::LiveWallExhausted) => Ok(ZimoOutcome::Ended(self.transition(Ended))),
