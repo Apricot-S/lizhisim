@@ -15,4 +15,5 @@ categories.workspace = true
 thiserror.workspace = true
 
 lizhisim-core.workspace = true
+lizhisim-engine.workspace = true
 lizhisim-rules.workspace = true

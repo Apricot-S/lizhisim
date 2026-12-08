@@ -14,11 +14,11 @@ use lizhisim_core::{
     bipai::SequentialBipai,
     player::Player,
     player_count::{FourPlayer, PlayerCount},
-    round::{RoundState, ZimoOutcome},
     seat::Seat,
     tile::TileKind,
     tile_inventory::TileInventory,
 };
+use lizhisim_engine::round::{RoundState, ZimoOutcome};
 
 use super::{
     AgentContext, Agents4, DecisionRequest, Observation, RecordSink, RunError, Settings, StopHandle,

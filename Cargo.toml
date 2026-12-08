@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/lizhisim",
     "crates/lizhisim-core",
+    "crates/lizhisim-engine",
     "crates/lizhisim-rules",
 ]
 
@@ -26,4 +27,5 @@ heapless = "0.9.3"
 thiserror = { version = "2.0.21", default-features = false }
 
 lizhisim-core = { path = "crates/lizhisim-core", version = "0.0.1" }
+lizhisim-engine = { path = "crates/lizhisim-engine", version = "0.0.1" }
 lizhisim-rules = { path = "crates/lizhisim-rules", version = "0.0.1" }

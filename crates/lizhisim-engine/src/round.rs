@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: MIT
 // This file is part of https://github.com/Apricot-S/lizhisim
 
-use thiserror::Error;
-
-use crate::{
+use lizhisim_core::{
     action::{Action, Dapai},
     bipai::{Bipai, BipaiError},
-    event::Event,
     player::{Player, PlayerError},
     player_count::PlayerCount,
     seat::Seat,
     tile::TileKind,
 };
+use thiserror::Error;
+
+use crate::event::Event;
 
 /// An operation failed while starting or advancing a round.
 #[derive(Debug, PartialEq, Eq, Error)]
@@ -158,7 +158,9 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitZimo<P>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{bipai::SequentialBipai, player_count::FourPlayer, tile_inventory::TileInventory};
+    use lizhisim_core::{
+        bipai::SequentialBipai, player_count::FourPlayer, tile_inventory::TileInventory,
+    };
 
     fn wall() -> ([TileKind; 136], TileInventory<FourPlayer>) {
         let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });

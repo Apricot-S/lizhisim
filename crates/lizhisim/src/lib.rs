@@ -18,11 +18,11 @@ pub use lizhisim_core::{
     bipai::{Bipai, BipaiError, SequentialBipai},
     player::{Player, PlayerError, Sipai},
     player_count::{FourPlayer, PlayerCount, ThreePlayer},
-    round::RoundError,
     seat::Seat,
     tile::{TileCounts, TileKind},
     tile_inventory::{TileInventory, TileInventoryError},
 };
+pub use lizhisim_engine::{event, round, round::RoundError};
 pub use lizhisim_rules as rules;
 
 pub use crate::normal::{run_normal_4p, run_round_4p};

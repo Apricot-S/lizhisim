@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // This file is part of https://github.com/Apricot-S/lizhisim
 
-use crate::{
+use lizhisim_core::{
     action::Dapai,
     player_count::PlayerCount,
     seat::Seat,
