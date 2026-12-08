@@ -68,7 +68,7 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, P, B, Phase> {
 }
 
 impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
-    /// Deals from the given zhuangjia, optionally reveals baopai, and draws for that seat.
+    /// Deals the initial hands, optionally reveals baopai, and prepares the first discard.
     pub fn new(
         mut bipai: B,
         zhuangjia: Seat<P>,
@@ -83,25 +83,22 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
         } else {
             None
         };
+        // The wall deals thirteen tiles to every seat. Complete the zhuangjia's deal.
+        let last_dealt_tile = bipai.zimo(zhuangjia)?;
+        hands.as_mut()[zhuangjia_index]
+            .add(last_dealt_tile)
+            .map_err(PlayerError::from)?;
         let start = Event::StartRound {
             zhuangjia,
             hands: P::array_from_fn(|index| *hands.as_ref()[index].counts()),
             baopai_indicator,
         };
-        let zimopai = bipai.zimo(zhuangjia)?;
-        hands.as_mut()[zhuangjia_index]
-            .add(zimopai)
-            .map_err(PlayerError::from)?;
         let round = Self {
             bipai,
             players: P::map_array(hands, Player::new),
             phase: AwaitDapai { seat: zhuangjia },
         };
-        let draw = Event::Zimo {
-            seat: zhuangjia,
-            tile: zimopai,
-        };
-        Ok((round, [start, draw].into_iter()))
+        Ok((round, [start].into_iter()))
     }
 
     /// The fixed seat expected to discard.
@@ -186,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn emits_the_initial_hands_and_indicator_before_the_first_draw() {
+    fn start_event_includes_the_zhuangjias_fourteenth_tile() {
         let (tiles, inventory) = wall();
         let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
         let zhuangjia = Seat::from_index(3).unwrap();
@@ -203,14 +200,21 @@ mod tests {
         assert_eq!(starting_seat, zhuangjia);
         assert_eq!(baopai_indicator, Some(tiles[131]));
         for (offset, kind) in TileKind::ALL[..4].iter().copied().enumerate() {
-            let hand = &hands[(3 + offset) % 4];
+            let seat = (3 + offset) % 4;
+            let hand = &hands[seat];
             assert_eq!(hand[kind.index()], 4);
-            assert_eq!(hand.iter().sum::<u8>(), 13);
+            assert_eq!(hand.iter().sum::<u8>(), if seat == 3 { 14 } else { 13 });
         }
-        assert!(matches!(
-            events.next(),
-            Some(Event::Zimo { seat, tile }) if seat == zhuangjia && tile == tiles[52]
-        ));
+        assert_eq!(hands[3][tiles[52].index()], 1);
+    }
+
+    #[test]
+    fn completing_the_deal_emits_no_separate_draw_event() {
+        let (tiles, inventory) = wall();
+        let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
+        let (_, mut events) = RoundState::new(bipai, Seat::from_index(0).unwrap(), true).unwrap();
+
+        assert!(matches!(events.next(), Some(Event::StartRound { .. })));
         assert!(events.next().is_none());
     }
 

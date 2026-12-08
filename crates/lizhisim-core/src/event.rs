@@ -14,7 +14,7 @@ use crate::{
 pub enum Event<P: PlayerCount> {
     StartRound {
         zhuangjia: Seat<P>,
-        /// The initial hands in fixed seat order, before the first draw.
+        /// The initial hands in fixed seat order.
         hands: P::Array<TileCounts>,
         baopai_indicator: Option<TileKind>,
     },
