@@ -77,7 +77,7 @@ impl<'a, P: PlayerCount> SequentialBipai<'a, P> {
         })
     }
 
-    fn deal_initial_hands(&mut self) -> Result<P::Array<Bingpai<'a, P>>, BipaiError> {
+    fn qipai(&mut self) -> Result<P::Array<Bingpai<'a, P>>, BipaiError> {
         if self.cursor != 0 {
             return Err(BipaiError::AlreadyDealt);
         }
@@ -106,7 +106,7 @@ impl<'a, P: PlayerCount> SequentialBipai<'a, P> {
 
 impl<'a> Bipai<'a, FourPlayer> for SequentialBipai<'a, FourPlayer> {
     fn qipai(&mut self) -> Result<[Bingpai<'a, FourPlayer>; 4], BipaiError> {
-        self.deal_initial_hands()
+        SequentialBipai::qipai(self)
     }
 
     fn zimo(&mut self, _seat: Seat<FourPlayer>) -> Result<TileKind, BipaiError> {
