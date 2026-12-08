@@ -52,9 +52,11 @@ pub fn run_normal_4p(
     let inventory = TileInventory::<FourPlayer>::new(counts)?;
     let tiles = opening_bipai(&inventory);
     let bipai = SequentialBipai::new(&tiles, &inventory)?;
-    let mut round = RoundState::new(bipai)?;
+    let zhuangjia = Seat::from_index(0).expect("the initial zhuangjia has a valid seat");
+    let mut round = RoundState::new(bipai, zhuangjia)?;
     let mut pending = Vec::with_capacity(4);
-    for (seat, index) in order.into_iter().enumerate() {
+    for (position, index) in order.into_iter().enumerate() {
+        let seat = Seat::from_index(position as u8).expect("the seat must be in range");
         if stop.is_requested() {
             return Err(RunError::UserStop);
         }
@@ -89,7 +91,9 @@ pub fn run_normal_4p(
                     Poll::Ready(result) => {
                         result.map_err(RunError::StartNotification)?;
                         if !*round_started {
-                            let obs = opening_observation(&round.players[*starting_seat]);
+                            let obs = opening_observation(
+                                &round.players[usize::from(starting_seat.index())],
+                            );
                             *notification = registry
                                 .get_mut(*handle)
                                 .ok_or(RunError::ForeignAgentHandle)?
@@ -115,7 +119,7 @@ pub fn run_normal_4p(
                 };
                 decision = Some(
                     registry
-                        .get_mut(slots[order[seat]])
+                        .get_mut(slots[order[usize::from(seat.index())]])
                         .ok_or(RunError::ForeignAgentHandle)?
                         .decide(vec![request]),
                 );
@@ -144,7 +148,8 @@ pub fn run_normal_4p(
     };
 
     let mut notifications = Vec::with_capacity(4);
-    for (seat, index) in order.into_iter().enumerate() {
+    for (position, index) in order.into_iter().enumerate() {
+        let seat = Seat::from_index(position as u8).expect("the seat must be in range");
         if stop.is_requested() {
             return Err(RunError::UserStop);
         }
@@ -176,12 +181,12 @@ pub fn run_normal_4p(
     Ok(())
 }
 
-struct AwaitDapai {
-    seat: usize,
+struct AwaitDapai<P: PlayerCount> {
+    seat: Seat<P>,
 }
 
-struct AwaitZimo {
-    seat: usize,
+struct AwaitZimo<P: PlayerCount> {
+    seat: Seat<P>,
 }
 
 struct Ended;
@@ -203,8 +208,8 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, P, B, Phase> {
 }
 
 impl<'a, B: Bipai<'a, FourPlayer>, Phase> RoundState<'a, FourPlayer, B, Phase> {
-    fn observation(&self, seat: usize) -> Observation<FourPlayer> {
-        let mut observation = opening_observation(&self.players[seat]);
+    fn observation(&self, seat: Seat<FourPlayer>) -> Observation<FourPlayer> {
+        let mut observation = opening_observation(&self.players[usize::from(seat.index())]);
         observation.rivers = FourPlayer::array_from_fn(|index| {
             self.players[index]
                 .he()
@@ -216,22 +221,25 @@ impl<'a, B: Bipai<'a, FourPlayer>, Phase> RoundState<'a, FourPlayer, B, Phase> {
     }
 }
 
-impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai> {
-    fn new(mut bipai: B) -> Result<Self, RunError> {
+impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
+    fn new(mut bipai: B, zhuangjia: Seat<P>) -> Result<Self, RunError> {
+        let zhuangjia_index = usize::from(zhuangjia.index());
         let mut hands = bipai.qipai()?;
-        let dealer_tile = bipai.zimo(opening_context::<P>(0).seat)?;
-        hands.as_mut()[0]
-            .add(dealer_tile)
+        // The deal starts at the zhuangjia, while players are indexed by fixed seat.
+        hands.as_mut().rotate_right(zhuangjia_index);
+        let zhuangjia_tile = bipai.zimo(zhuangjia)?;
+        hands.as_mut()[zhuangjia_index]
+            .add(zhuangjia_tile)
             .map_err(PlayerError::from)?;
         Ok(Self {
             bipai,
             players: P::map_array(hands, Player::new),
-            phase: AwaitDapai { seat: 0 },
+            phase: AwaitDapai { seat: zhuangjia },
         })
     }
 
     fn legal_actions(&self) -> Vec<Action> {
-        let player = &self.players.as_ref()[self.phase.seat];
+        let player = &self.players.as_ref()[usize::from(self.phase.seat.index())];
         let mut actions = opening_dapai(player.bingpai());
         if let Some(tile) = player.zimopai() {
             actions.push(Action::Dapai(Dapai::Moqie(tile)));
@@ -239,26 +247,26 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai> {
         actions
     }
 
-    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, B, AwaitZimo>, RunError> {
-        let seat = self.phase.seat;
-        self.players.as_mut()[seat].dapai(dapai)?;
-        Ok(self.transition(AwaitZimo {
-            seat: (seat + 1) % P::COUNT,
-        }))
+    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, B, AwaitZimo<P>>, RunError> {
+        let index = usize::from(self.phase.seat.index());
+        self.players.as_mut()[index].dapai(dapai)?;
+        let next = (index + 1) % P::COUNT;
+        let seat = Seat::from_index(next as u8).expect("the next seat must be in range");
+        Ok(self.transition(AwaitZimo { seat }))
     }
 }
 
 enum ZimoOutcome<'a, P: PlayerCount, B: Bipai<'a, P>> {
-    Drew(RoundState<'a, P, B, AwaitDapai>),
+    Drew(RoundState<'a, P, B, AwaitDapai<P>>),
     Ended(RoundState<'a, P, B, Ended>),
 }
 
-impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitZimo> {
+impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitZimo<P>> {
     fn zimo(mut self) -> Result<ZimoOutcome<'a, P, B>, RunError> {
         let seat = self.phase.seat;
-        match self.bipai.zimo(opening_context(seat).seat) {
+        match self.bipai.zimo(seat) {
             Ok(tile) => {
-                self.players.as_mut()[seat].zimo(tile)?;
+                self.players.as_mut()[usize::from(seat.index())].zimo(tile)?;
                 Ok(ZimoOutcome::Drew(self.transition(AwaitDapai { seat })))
             }
             Err(BipaiError::LiveWallExhausted) => Ok(ZimoOutcome::Ended(self.transition(Ended))),
@@ -267,11 +275,8 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitZimo> {
     }
 }
 
-fn opening_context<P: PlayerCount>(seat: usize) -> AgentContext<P> {
-    AgentContext {
-        game_id: 0,
-        seat: Seat::from_index(seat as u8).expect("opening seat must be in range"),
-    }
+fn opening_context<P: PlayerCount>(seat: Seat<P>) -> AgentContext<P> {
+    AgentContext { game_id: 0, seat }
 }
 
 fn opening_observation(player: &Player<'_, FourPlayer>) -> Observation<FourPlayer> {
@@ -313,6 +318,33 @@ fn opening_dapai<P: PlayerCount>(hand: &Bingpai<'_, P>) -> Vec<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deals_from_the_zhuangjia_and_keeps_players_in_fixed_seat_order() {
+        let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
+        let inventory = TileInventory::<FourPlayer>::new(counts).unwrap();
+        let tiles: Vec<_> = TileKind::ALL
+            .into_iter()
+            .flat_map(|kind| std::iter::repeat_n(kind, usize::from(inventory.count(kind))))
+            .collect();
+        let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
+        let zhuangjia = Seat::from_index(3).unwrap();
+        let round = RoundState::new(bipai, zhuangjia).unwrap();
+
+        assert_eq!(round.phase.seat, zhuangjia);
+        for (offset, kind) in TileKind::ALL[..4].iter().copied().enumerate() {
+            let seat = (3 + offset) % 4;
+            assert_eq!(round.players[seat].bingpai().count(kind), 4);
+        }
+        assert_eq!(round.players[3].bingpai().count(tiles[52]), 1);
+
+        let awaiting_draw = round.dapai(Dapai::Shouqie(tiles[0])).unwrap();
+        let ZimoOutcome::Drew(next_turn) = awaiting_draw.zimo().unwrap() else {
+            panic!("the next seat should draw from the live wall");
+        };
+        assert_eq!(next_turn.phase.seat.index(), 0);
+        assert_eq!(next_turn.players[0].zimopai(), Some(tiles[53]));
+    }
 
     #[test]
     fn opening_dapai_collapse_repeated_tiles() {

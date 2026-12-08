@@ -28,7 +28,8 @@ pub enum BipaiError {
 
 /// 壁牌: Operations shared by walls that supply tiles to a game.
 pub trait Bipai<'a, P: PlayerCount> {
-    /// Deals the initial hands and advances the wall.
+    /// Deals the initial hands in seat order starting with the current dealer
+    /// and advances the wall.
     fn qipai(&mut self) -> Result<P::Array<Bingpai<'a, P>>, BipaiError>;
 
     /// Draws one tile from the live wall for the given seat.
