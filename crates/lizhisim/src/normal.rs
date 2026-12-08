@@ -186,13 +186,13 @@ struct AwaitZimo {
 
 struct Ended;
 
-struct RoundState<'a, P: PlayerCount, B, Phase, const N: usize> {
+struct RoundState<'a, P: PlayerCount, B: Bipai<P>, Phase, const N: usize> {
     bipai: B,
     players: [Player<'a, P>; N],
     phase: Phase,
 }
 
-impl<'a, P: PlayerCount, B, Phase, const N: usize> RoundState<'a, P, B, Phase, N> {
+impl<'a, P: PlayerCount, B: Bipai<P>, Phase, const N: usize> RoundState<'a, P, B, Phase, N> {
     fn transition<Next>(self, phase: Next) -> RoundState<'a, P, B, Next, N> {
         RoundState {
             bipai: self.bipai,
@@ -202,7 +202,7 @@ impl<'a, P: PlayerCount, B, Phase, const N: usize> RoundState<'a, P, B, Phase, N
     }
 }
 
-impl<B, Phase> RoundState<'_, FourPlayer, B, Phase, 4> {
+impl<B: Bipai<FourPlayer>, Phase> RoundState<'_, FourPlayer, B, Phase, 4> {
     fn observation(&self, seat: usize) -> Observation<FourPlayer> {
         let mut observation = opening_observation(&self.players[seat]);
         observation.rivers = std::array::from_fn(|index| {
@@ -216,11 +216,11 @@ impl<B, Phase> RoundState<'_, FourPlayer, B, Phase, 4> {
     }
 }
 
-impl<'a, P: PlayerCount, B, const N: usize> RoundState<'a, P, B, AwaitDapai, N>
-where
-    B: Bipai<P, DealtHands = [Bingpai<'a, P>; N]>,
-{
-    fn new(mut bipai: B) -> Result<Self, RunError> {
+impl<'a, P: PlayerCount, B: Bipai<P>, const N: usize> RoundState<'a, P, B, AwaitDapai, N> {
+    fn new(mut bipai: B) -> Result<Self, RunError>
+    where
+        B: Bipai<P, DealtHands = [Bingpai<'a, P>; N]>,
+    {
         if N != P::COUNT {
             return Err(RunError::WrongDealtHandCount {
                 expected: P::COUNT,
@@ -256,15 +256,12 @@ where
     }
 }
 
-enum ZimoOutcome<'a, P: PlayerCount, B, const N: usize> {
+enum ZimoOutcome<'a, P: PlayerCount, B: Bipai<P>, const N: usize> {
     Drew(RoundState<'a, P, B, AwaitDapai, N>),
     Ended(RoundState<'a, P, B, Ended, N>),
 }
 
-impl<'a, P: PlayerCount, B, const N: usize> RoundState<'a, P, B, AwaitZimo, N>
-where
-    B: Bipai<P>,
-{
+impl<'a, P: PlayerCount, B: Bipai<P>, const N: usize> RoundState<'a, P, B, AwaitZimo, N> {
     fn zimo(mut self) -> Result<ZimoOutcome<'a, P, B, N>, RunError> {
         let seat = self.phase.seat;
         match self.bipai.zimo(opening_context(seat).seat) {
