@@ -92,7 +92,7 @@ pub fn run_normal_4p(
                         result.map_err(RunError::StartNotification)?;
                         if !*round_started {
                             let obs = opening_observation(
-                                &round.players[usize::from(starting_seat.index())],
+                                &round.players()[usize::from(starting_seat.index())],
                             );
                             *notification = registry
                                 .get_mut(*handle)
@@ -113,7 +113,7 @@ pub fn run_normal_4p(
             {
                 let request = DecisionRequest {
                     context: opening_context(seat),
-                    observation: round.observation(seat),
+                    observation: round_observation(round.players(), seat),
                     request_id,
                     legal_actions: actions.clone(),
                 };
@@ -157,7 +157,10 @@ pub fn run_normal_4p(
             registry
                 .get_mut(slots[index])
                 .ok_or(RunError::ForeignAgentHandle)?
-                .end_round(opening_context(seat), ended.observation(seat)),
+                .end_round(
+                    opening_context(seat),
+                    round_observation(ended.players(), seat),
+                ),
         );
     }
     while !notifications.is_empty() {
@@ -198,26 +201,16 @@ struct RoundState<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> {
 }
 
 impl<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, P, B, Phase> {
+    fn players(&self) -> &P::Array<Player<'a, P>> {
+        &self.players
+    }
+
     fn transition<Next>(self, phase: Next) -> RoundState<'a, P, B, Next> {
         RoundState {
             bipai: self.bipai,
             players: self.players,
             phase,
         }
-    }
-}
-
-impl<'a, B: Bipai<'a, FourPlayer>, Phase> RoundState<'a, FourPlayer, B, Phase> {
-    fn observation(&self, seat: Seat<FourPlayer>) -> Observation<FourPlayer> {
-        let mut observation = opening_observation(&self.players[usize::from(seat.index())]);
-        observation.rivers = FourPlayer::array_from_fn(|index| {
-            self.players[index]
-                .he()
-                .iter()
-                .map(|sipai| sipai.kind)
-                .collect()
-        });
-        observation
     }
 }
 
@@ -277,6 +270,17 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitZimo<P>> {
 
 fn opening_context<P: PlayerCount>(seat: Seat<P>) -> AgentContext<P> {
     AgentContext { game_id: 0, seat }
+}
+
+fn round_observation(
+    players: &[Player<'_, FourPlayer>; 4],
+    seat: Seat<FourPlayer>,
+) -> Observation<FourPlayer> {
+    let mut observation = opening_observation(&players[usize::from(seat.index())]);
+    observation.rivers = FourPlayer::array_from_fn(|index| {
+        players[index].he().iter().map(|sipai| sipai.kind).collect()
+    });
+    observation
 }
 
 fn opening_observation(player: &Player<'_, FourPlayer>) -> Observation<FourPlayer> {
