@@ -4,7 +4,7 @@
 
 use thiserror::Error;
 
-use crate::{Bingpai, BingpaiError, PlayerCount, TileKind};
+use crate::{Bingpai, BingpaiError, Dapai, PlayerCount, TileKind};
 
 const HE_CAPACITY: usize = 27;
 
@@ -14,13 +14,6 @@ pub struct Sipai {
     pub kind: TileKind,
     pub is_moqie: bool,
     pub is_called: bool,
-}
-
-/// A discard from the hand or of the tile just drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dapai {
-    Moqie(TileKind),
-    Shouqie(TileKind),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

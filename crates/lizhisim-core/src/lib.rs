@@ -14,10 +14,10 @@ mod seat;
 mod tile;
 mod tile_inventory;
 
-pub use action::Action;
+pub use action::{Action, Dapai};
 pub use bingpai::{Bingpai, BingpaiError};
 pub use bipai::{Bipai, BipaiError, SequentialBipai};
-pub use player::{Dapai, Player, PlayerError, Sipai};
+pub use player::{Player, PlayerError, Sipai};
 pub use player_count::{FourPlayer, PlayerCount, ThreePlayer};
 pub use round::RoundError;
 pub use seat::Seat;
