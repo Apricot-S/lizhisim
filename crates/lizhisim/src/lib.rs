@@ -63,12 +63,6 @@ pub struct DecisionRequest<P: PlayerCount> {
     legal_actions: Vec<Action>,
 }
 
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq)]
-pub enum Action {
-    Dapai(Dapai),
-}
-
 impl<P: PlayerCount> DecisionRequest<P> {
     pub fn observation(&self) -> &Observation<P> {
         &self.observation

@@ -77,7 +77,7 @@ pub fn run_normal_4p(
     let mut request_id = 0;
     let ended = loop {
         let seat = round.phase.seat;
-        let actions = round.legal_actions();
+        let actions: Vec<_> = round.legal_actions().collect();
         let mut decision = None;
         let dapai = loop {
             if stop.is_requested() {
@@ -134,7 +134,9 @@ pub fn run_normal_4p(
                 if reply.request_id != request_id || !actions.contains(&reply.action) {
                     return Err(RunError::InvalidDecision);
                 }
-                let Action::Dapai(dapai) = reply.action;
+                let Action::Dapai(dapai) = reply.action else {
+                    return Err(RunError::InvalidDecision);
+                };
                 break dapai;
             }
             thread::park_timeout(Duration::from_millis(50));
@@ -231,13 +233,12 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
         })
     }
 
-    fn legal_actions(&self) -> Vec<Action> {
+    fn legal_actions(&self) -> impl Iterator<Item = Action> {
         let player = &self.players.as_ref()[usize::from(self.phase.seat.index())];
-        let mut actions = opening_dapai(player.bingpai());
-        if let Some(tile) = player.zimopai() {
-            actions.push(Action::Dapai(Dapai::Moqie(tile)));
-        }
-        actions
+        let moqie = player
+            .zimopai()
+            .map(|tile| Action::Dapai(Dapai::Moqie(tile)));
+        opening_dapai(player.bingpai()).chain(moqie)
     }
 
     fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, B, AwaitZimo<P>>, RoundError> {
@@ -311,12 +312,11 @@ fn opening_bipai(inventory: &TileInventory<FourPlayer>) -> Vec<TileKind> {
     bipai.into_iter().map(|(_, kind)| kind).collect()
 }
 
-fn opening_dapai<P: PlayerCount>(hand: &Bingpai<'_, P>) -> Vec<Action> {
+fn opening_dapai<P: PlayerCount>(hand: &Bingpai<'_, P>) -> impl Iterator<Item = Action> {
     TileKind::ALL
         .into_iter()
-        .filter(|&kind| hand.count(kind) > 0)
+        .filter(move |&kind| hand.count(kind) > 0)
         .map(|kind| Action::Dapai(Dapai::Shouqie(kind)))
-        .collect()
 }
 
 #[cfg(test)]
@@ -360,7 +360,7 @@ mod tests {
             hand.add(kind).unwrap();
         }
         assert_eq!(
-            opening_dapai(&hand),
+            opening_dapai(&hand).collect::<Vec<_>>(),
             vec![
                 Action::Dapai(Dapai::Shouqie(M1)),
                 Action::Dapai(Dapai::Shouqie(P2))

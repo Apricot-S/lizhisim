@@ -4,6 +4,7 @@
 
 #![no_std]
 
+mod action;
 mod bingpai;
 mod bipai;
 mod player;
@@ -13,6 +14,7 @@ mod seat;
 mod tile;
 mod tile_inventory;
 
+pub use action::Action;
 pub use bingpai::{Bingpai, BingpaiError};
 pub use bipai::{Bipai, BipaiError, SequentialBipai};
 pub use player::{Dapai, Player, PlayerError, Sipai};
