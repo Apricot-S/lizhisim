@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use crate::{
     Action, AgentContext, AgentRegistry, Agents4, Bingpai, Bipai, BipaiError, Dapai,
-    DecisionRequest, FourPlayer, Observation, Player, PlayerError, RecordSink, RunError, Seat,
-    SequentialBipai, Settings, StopHandle, TileInventory, TileKind,
+    DecisionRequest, FourPlayer, Observation, Player, PlayerCount, PlayerError, RecordSink,
+    RunError, Seat, SequentialBipai, Settings, StopHandle, TileInventory, TileKind,
 };
 
 struct RunWake(thread::Thread);
@@ -185,21 +185,23 @@ struct AwaitZimo {
 
 struct Ended;
 
-struct RoundState<'a, Phase> {
-    bipai: SequentialBipai<'a, FourPlayer>,
-    players: [Player<'a, FourPlayer>; 4],
+struct RoundState<'a, P: PlayerCount, Phase, const N: usize> {
+    bipai: SequentialBipai<'a, P>,
+    players: [Player<'a, P>; N],
     phase: Phase,
 }
 
-impl<'a, Phase> RoundState<'a, Phase> {
-    fn transition<Next>(self, phase: Next) -> RoundState<'a, Next> {
+impl<'a, P: PlayerCount, Phase, const N: usize> RoundState<'a, P, Phase, N> {
+    fn transition<Next>(self, phase: Next) -> RoundState<'a, P, Next, N> {
         RoundState {
             bipai: self.bipai,
             players: self.players,
             phase,
         }
     }
+}
 
+impl<Phase> RoundState<'_, FourPlayer, Phase, 4> {
     fn observation(&self, seat: usize) -> Observation<FourPlayer> {
         let mut observation = opening_observation(&self.players[seat]);
         observation.rivers = std::array::from_fn(|index| {
@@ -213,14 +215,14 @@ impl<'a, Phase> RoundState<'a, Phase> {
     }
 }
 
-impl<'a> RoundState<'a, AwaitDapai> {
-    fn new(
-        tiles: &'a [TileKind],
-        inventory: &'a TileInventory<FourPlayer>,
-    ) -> Result<Self, RunError> {
+impl<'a, P: PlayerCount, const N: usize> RoundState<'a, P, AwaitDapai, N>
+where
+    SequentialBipai<'a, P>: Bipai<P, DealtHands = [Bingpai<'a, P>; N]>,
+{
+    fn new(tiles: &'a [TileKind], inventory: &'a TileInventory<P>) -> Result<Self, RunError> {
         let mut bipai = SequentialBipai::new(tiles, inventory)?;
         let mut hands = bipai.qipai()?;
-        let dealer_tile = bipai.zimo(opening_context(0).seat)?;
+        let dealer_tile = bipai.zimo(opening_context::<P>(0).seat)?;
         hands[0].add(dealer_tile).map_err(PlayerError::from)?;
         Ok(Self {
             bipai,
@@ -238,22 +240,25 @@ impl<'a> RoundState<'a, AwaitDapai> {
         actions
     }
 
-    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, AwaitZimo>, RunError> {
+    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, AwaitZimo, N>, RunError> {
         let seat = self.phase.seat;
         self.players[seat].dapai(dapai)?;
         Ok(self.transition(AwaitZimo {
-            seat: (seat + 1) % 4,
+            seat: (seat + 1) % P::COUNT,
         }))
     }
 }
 
-enum ZimoOutcome<'a> {
-    Drew(RoundState<'a, AwaitDapai>),
-    Ended(RoundState<'a, Ended>),
+enum ZimoOutcome<'a, P: PlayerCount, const N: usize> {
+    Drew(RoundState<'a, P, AwaitDapai, N>),
+    Ended(RoundState<'a, P, Ended, N>),
 }
 
-impl<'a> RoundState<'a, AwaitZimo> {
-    fn zimo(mut self) -> Result<ZimoOutcome<'a>, RunError> {
+impl<'a, P: PlayerCount, const N: usize> RoundState<'a, P, AwaitZimo, N>
+where
+    SequentialBipai<'a, P>: Bipai<P>,
+{
+    fn zimo(mut self) -> Result<ZimoOutcome<'a, P, N>, RunError> {
         let seat = self.phase.seat;
         match self.bipai.zimo(opening_context(seat).seat) {
             Ok(tile) => {
@@ -266,7 +271,7 @@ impl<'a> RoundState<'a, AwaitZimo> {
     }
 }
 
-fn opening_context(seat: usize) -> AgentContext<FourPlayer> {
+fn opening_context<P: PlayerCount>(seat: usize) -> AgentContext<P> {
     AgentContext {
         game_id: 0,
         seat: Seat::from_index(seat as u8).expect("opening seat must be in range"),
@@ -301,7 +306,7 @@ fn opening_bipai(inventory: &TileInventory<FourPlayer>) -> Vec<TileKind> {
     bipai.into_iter().map(|(_, kind)| kind).collect()
 }
 
-fn opening_dapai(hand: &Bingpai<'_, FourPlayer>) -> Vec<Action> {
+fn opening_dapai<P: PlayerCount>(hand: &Bingpai<'_, P>) -> Vec<Action> {
     TileKind::ALL
         .into_iter()
         .filter(|&kind| hand.count(kind) > 0)
