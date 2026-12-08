@@ -25,7 +25,7 @@ pub use lizhisim_core::{
 };
 pub use lizhisim_rules as rules;
 
-pub use crate::normal::run_normal_4p;
+pub use crate::normal::{run_normal_4p, run_round_4p};
 pub use crate::registry::{AgentHandle, AgentRegistry};
 
 /// Completion of an accepted operation, independent of the borrow of the agent.

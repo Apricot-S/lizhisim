@@ -9,6 +9,10 @@ use crate::tile::TileKind;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Dapai(Dapai),
+    /// Claims the discard to form a triplet.
+    Peng,
+    /// Declines to respond to a discard.
+    Pass,
 }
 
 /// A discard from the hand or of the tile just drawn.

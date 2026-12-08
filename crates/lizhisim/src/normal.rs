@@ -23,7 +23,7 @@ use lizhisim_core::{
 use super::{
     AgentContext, Agents4, DecisionRequest, Observation, RecordSink, RunError, Settings, StopHandle,
 };
-use crate::registry::AgentRegistry;
+use crate::registry::{AgentHandle, AgentRegistry};
 
 struct RunWake(thread::Thread);
 
@@ -51,10 +51,6 @@ pub fn run_normal_4p(
         Agents4::OneVsThree { one, three } => [one, three, three, three],
         Agents4::TwoVsTwo { first, second } => [first, first, second, second],
     };
-    if slots.iter().any(|slot| !registry.contains(*slot)) {
-        return Err(RunError::ForeignAgentHandle);
-    }
-
     let random = RandomState::new();
     let mut order = [0, 1, 2, 3];
     order.sort_by_key(|slot| random.hash_one(slot));
@@ -63,14 +59,36 @@ pub fn run_normal_4p(
     let tiles = opening_bipai(&inventory);
     let bipai = SequentialBipai::new(&tiles, &inventory)?;
     let zhuangjia = Seat::from_index(0).expect("the initial zhuangjia has a valid seat");
+    run_round_4p(
+        registry,
+        order.map(|index| slots[index]),
+        zhuangjia,
+        bipai,
+        stop,
+    )
+}
+
+/// Runs one four-player round using fixed seats and a caller-supplied wall.
+///
+/// `seats` is indexed by fixed seat, and `zhuangjia` identifies this round's first
+/// seat to receive tiles. The wall is consumed in the order provided by the caller.
+pub fn run_round_4p(
+    registry: &mut AgentRegistry<'_, FourPlayer>,
+    seats: [AgentHandle<FourPlayer>; 4],
+    zhuangjia: Seat<FourPlayer>,
+    bipai: SequentialBipai<'_, FourPlayer>,
+    stop: StopHandle,
+) -> Result<(), RunError> {
+    if seats.iter().any(|handle| !registry.contains(*handle)) {
+        return Err(RunError::ForeignAgentHandle);
+    }
     let mut round = RoundState::new(bipai, zhuangjia)?;
     let mut pending = Vec::with_capacity(4);
-    for (position, index) in order.into_iter().enumerate() {
+    for (position, handle) in seats.into_iter().enumerate() {
         let seat = Seat::from_index(position as u8).expect("the seat must be in range");
         if stop.is_requested() {
             return Err(RunError::UserStop);
         }
-        let handle = slots[index];
         pending.push((
             seat,
             handle,
@@ -129,7 +147,7 @@ pub fn run_normal_4p(
                 };
                 decision = Some(
                     registry
-                        .get_mut(slots[order[usize::from(seat.index())]])
+                        .get_mut(seats[usize::from(seat.index())])
                         .ok_or(RunError::ForeignAgentHandle)?
                         .decide(vec![request]),
                 );
@@ -160,14 +178,14 @@ pub fn run_normal_4p(
     };
 
     let mut notifications = Vec::with_capacity(4);
-    for (position, index) in order.into_iter().enumerate() {
+    for (position, handle) in seats.into_iter().enumerate() {
         let seat = Seat::from_index(position as u8).expect("the seat must be in range");
         if stop.is_requested() {
             return Err(RunError::UserStop);
         }
         notifications.push(
             registry
-                .get_mut(slots[index])
+                .get_mut(handle)
                 .ok_or(RunError::ForeignAgentHandle)?
                 .end_round(
                     opening_context(seat),
