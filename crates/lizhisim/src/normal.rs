@@ -51,7 +51,8 @@ pub fn run_normal_4p(
     let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
     let inventory = TileInventory::<FourPlayer>::new(counts)?;
     let tiles = opening_bipai(&inventory);
-    let mut round = RoundState::new(&tiles, &inventory)?;
+    let bipai = SequentialBipai::new(&tiles, &inventory)?;
+    let mut round = RoundState::new(bipai)?;
     let mut pending = Vec::with_capacity(4);
     for (seat, index) in order.into_iter().enumerate() {
         if stop.is_requested() {
@@ -185,14 +186,14 @@ struct AwaitZimo {
 
 struct Ended;
 
-struct RoundState<'a, P: PlayerCount, Phase, const N: usize> {
-    bipai: SequentialBipai<'a, P>,
+struct RoundState<'a, P: PlayerCount, B, Phase, const N: usize> {
+    bipai: B,
     players: [Player<'a, P>; N],
     phase: Phase,
 }
 
-impl<'a, P: PlayerCount, Phase, const N: usize> RoundState<'a, P, Phase, N> {
-    fn transition<Next>(self, phase: Next) -> RoundState<'a, P, Next, N> {
+impl<'a, P: PlayerCount, B, Phase, const N: usize> RoundState<'a, P, B, Phase, N> {
+    fn transition<Next>(self, phase: Next) -> RoundState<'a, P, B, Next, N> {
         RoundState {
             bipai: self.bipai,
             players: self.players,
@@ -201,7 +202,7 @@ impl<'a, P: PlayerCount, Phase, const N: usize> RoundState<'a, P, Phase, N> {
     }
 }
 
-impl<Phase> RoundState<'_, FourPlayer, Phase, 4> {
+impl<B, Phase> RoundState<'_, FourPlayer, B, Phase, 4> {
     fn observation(&self, seat: usize) -> Observation<FourPlayer> {
         let mut observation = opening_observation(&self.players[seat]);
         observation.rivers = std::array::from_fn(|index| {
@@ -215,12 +216,18 @@ impl<Phase> RoundState<'_, FourPlayer, Phase, 4> {
     }
 }
 
-impl<'a, P: PlayerCount, const N: usize> RoundState<'a, P, AwaitDapai, N>
+impl<'a, P: PlayerCount, B, const N: usize> RoundState<'a, P, B, AwaitDapai, N>
 where
-    SequentialBipai<'a, P>: Bipai<P, DealtHands = [Bingpai<'a, P>; N]>,
+    B: Bipai<P, DealtHands = [Bingpai<'a, P>; N]>,
 {
-    fn new(tiles: &'a [TileKind], inventory: &'a TileInventory<P>) -> Result<Self, RunError> {
-        let mut bipai = SequentialBipai::new(tiles, inventory)?;
+    fn new(mut bipai: B) -> Result<Self, RunError> {
+        if N != P::COUNT {
+            return Err(RunError::WrongDealtHandCount {
+                expected: P::COUNT,
+                actual: N,
+            });
+        }
+
         let mut hands = bipai.qipai()?;
         let dealer_tile = bipai.zimo(opening_context::<P>(0).seat)?;
         hands[0].add(dealer_tile).map_err(PlayerError::from)?;
@@ -240,7 +247,7 @@ where
         actions
     }
 
-    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, AwaitZimo, N>, RunError> {
+    fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, B, AwaitZimo, N>, RunError> {
         let seat = self.phase.seat;
         self.players[seat].dapai(dapai)?;
         Ok(self.transition(AwaitZimo {
@@ -249,16 +256,16 @@ where
     }
 }
 
-enum ZimoOutcome<'a, P: PlayerCount, const N: usize> {
-    Drew(RoundState<'a, P, AwaitDapai, N>),
-    Ended(RoundState<'a, P, Ended, N>),
+enum ZimoOutcome<'a, P: PlayerCount, B, const N: usize> {
+    Drew(RoundState<'a, P, B, AwaitDapai, N>),
+    Ended(RoundState<'a, P, B, Ended, N>),
 }
 
-impl<'a, P: PlayerCount, const N: usize> RoundState<'a, P, AwaitZimo, N>
+impl<'a, P: PlayerCount, B, const N: usize> RoundState<'a, P, B, AwaitZimo, N>
 where
-    SequentialBipai<'a, P>: Bipai<P>,
+    B: Bipai<P>,
 {
-    fn zimo(mut self) -> Result<ZimoOutcome<'a, P, N>, RunError> {
+    fn zimo(mut self) -> Result<ZimoOutcome<'a, P, B, N>, RunError> {
         let seat = self.phase.seat;
         match self.bipai.zimo(opening_context(seat).seat) {
             Ok(tile) => {

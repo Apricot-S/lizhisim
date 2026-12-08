@@ -188,6 +188,8 @@ pub enum RunError {
     TileInventory(#[from] TileInventoryError),
     #[error("the wall operation failed")]
     Bipai(#[from] BipaiError),
+    #[error("the wall deals {actual} hands, expected {expected}")]
+    WrongDealtHandCount { expected: usize, actual: usize },
     #[error("the player operation failed")]
     Player(#[from] PlayerError),
     #[error("the operation is not implemented")]
