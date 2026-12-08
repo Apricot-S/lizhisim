@@ -27,12 +27,9 @@ pub enum BipaiError {
 }
 
 /// 壁牌: Operations shared by walls that supply tiles to a game.
-pub trait Bipai<P: PlayerCount> {
-    /// The starting hands, in seat order beginning with the dealer.
-    type DealtHands;
-
+pub trait Bipai<'a, P: PlayerCount> {
     /// Deals the initial hands and advances the wall.
-    fn qipai(&mut self) -> Result<Self::DealtHands, BipaiError>;
+    fn qipai(&mut self) -> Result<P::Array<Bingpai<'a, P>>, BipaiError>;
 
     /// Draws one tile from the live wall for the given seat.
     fn zimo(&mut self, seat: Seat<P>) -> Result<TileKind, BipaiError>;
@@ -81,10 +78,10 @@ impl<'a, P: PlayerCount> SequentialBipai<'a, P> {
     }
 }
 
-impl<'a> Bipai<FourPlayer> for SequentialBipai<'a, FourPlayer> {
-    type DealtHands = [Bingpai<'a, FourPlayer>; 4];
-
-    fn qipai(&mut self) -> Result<Self::DealtHands, BipaiError> {
+impl<'a> Bipai<'a, FourPlayer> for SequentialBipai<'a, FourPlayer> {
+    fn qipai(
+        &mut self,
+    ) -> Result<<FourPlayer as PlayerCount>::Array<Bingpai<'a, FourPlayer>>, BipaiError> {
         if self.cursor != 0 {
             return Err(BipaiError::AlreadyDealt);
         }

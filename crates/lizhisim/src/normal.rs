@@ -186,13 +186,13 @@ struct AwaitZimo {
 
 struct Ended;
 
-struct RoundState<'a, P: PlayerCount, B: Bipai<P>, Phase> {
+struct RoundState<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> {
     bipai: B,
     players: P::Array<Player<'a, P>>,
     phase: Phase,
 }
 
-impl<'a, P: PlayerCount, B: Bipai<P>, Phase> RoundState<'a, P, B, Phase> {
+impl<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, P, B, Phase> {
     fn transition<Next>(self, phase: Next) -> RoundState<'a, P, B, Next> {
         RoundState {
             bipai: self.bipai,
@@ -202,7 +202,7 @@ impl<'a, P: PlayerCount, B: Bipai<P>, Phase> RoundState<'a, P, B, Phase> {
     }
 }
 
-impl<B: Bipai<FourPlayer>, Phase> RoundState<'_, FourPlayer, B, Phase> {
+impl<'a, B: Bipai<'a, FourPlayer>, Phase> RoundState<'a, FourPlayer, B, Phase> {
     fn observation(&self, seat: usize) -> Observation<FourPlayer> {
         let mut observation = opening_observation(&self.players[seat]);
         observation.rivers = std::array::from_fn(|index| {
@@ -216,11 +216,8 @@ impl<B: Bipai<FourPlayer>, Phase> RoundState<'_, FourPlayer, B, Phase> {
     }
 }
 
-impl<'a, P: PlayerCount, B: Bipai<P>> RoundState<'a, P, B, AwaitDapai> {
-    fn new(mut bipai: B) -> Result<Self, RunError>
-    where
-        B: Bipai<P, DealtHands = P::Array<Bingpai<'a, P>>>,
-    {
+impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai> {
+    fn new(mut bipai: B) -> Result<Self, RunError> {
         let mut hands = bipai.qipai()?;
         let dealer_tile = bipai.zimo(opening_context::<P>(0).seat)?;
         hands.as_mut()[0]
@@ -251,12 +248,12 @@ impl<'a, P: PlayerCount, B: Bipai<P>> RoundState<'a, P, B, AwaitDapai> {
     }
 }
 
-enum ZimoOutcome<'a, P: PlayerCount, B: Bipai<P>> {
+enum ZimoOutcome<'a, P: PlayerCount, B: Bipai<'a, P>> {
     Drew(RoundState<'a, P, B, AwaitDapai>),
     Ended(RoundState<'a, P, B, Ended>),
 }
 
-impl<'a, P: PlayerCount, B: Bipai<P>> RoundState<'a, P, B, AwaitZimo> {
+impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitZimo> {
     fn zimo(mut self) -> Result<ZimoOutcome<'a, P, B>, RunError> {
         let seat = self.phase.seat;
         match self.bipai.zimo(opening_context(seat).seat) {
