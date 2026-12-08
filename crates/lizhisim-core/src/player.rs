@@ -8,17 +8,27 @@ use crate::{
     action::Dapai,
     bingpai::{Bingpai, BingpaiError},
     player_count::PlayerCount,
+    seat::Seat,
     tile::TileKind,
 };
 
 const HE_CAPACITY: usize = 27;
 
-/// A discarded tile in a player's river.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Sipai {
+/// 死牌: A discarded tile in a player's river.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Sipai<P: PlayerCount> {
     pub kind: TileKind,
     pub is_moqie: bool,
-    pub is_called: bool,
+    /// The seat that called this discard, if any.
+    pub called_by: Option<Seat<P>>,
+}
+
+impl<P: PlayerCount> Copy for Sipai<P> {}
+
+impl<P: PlayerCount> Clone for Sipai<P> {
+    fn clone(&self) -> Self {
+        *self
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -38,7 +48,7 @@ pub enum PlayerError {
 pub struct Player<'a, P: PlayerCount> {
     bingpai: Bingpai<'a, P>,
     zimopai: Option<TileKind>,
-    he: heapless::Vec<Sipai, HE_CAPACITY>,
+    he: heapless::Vec<Sipai<P>, HE_CAPACITY>,
 }
 
 impl<'a, P: PlayerCount> Player<'a, P> {
@@ -62,7 +72,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
     }
 
     /// The player's discards in chronological order.
-    pub fn he(&self) -> &[Sipai] {
+    pub fn he(&self) -> &[Sipai<P>] {
         &self.he
     }
 
@@ -121,9 +131,9 @@ impl<'a, P: PlayerCount> Player<'a, P> {
             .push(Sipai {
                 kind,
                 is_moqie,
-                is_called: false,
+                called_by: None,
             })
-            .expect("the river has room for the discard");
+            .unwrap_or_else(|_| unreachable!("the river has room for the discard"));
 
         self.zimopai = None;
         Ok(())
@@ -273,7 +283,7 @@ mod tests {
             &[Sipai {
                 kind: TileKind::M1,
                 is_moqie: true,
-                is_called: false,
+                called_by: None,
             }]
         );
     }
