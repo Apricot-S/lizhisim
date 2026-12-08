@@ -76,30 +76,37 @@ impl<'a, P: PlayerCount> SequentialBipai<'a, P> {
             cursor: 0,
         })
     }
-}
 
-impl<'a> Bipai<'a, FourPlayer> for SequentialBipai<'a, FourPlayer> {
-    fn qipai(
-        &mut self,
-    ) -> Result<<FourPlayer as PlayerCount>::Array<Bingpai<'a, FourPlayer>>, BipaiError> {
+    fn deal_initial_hands(&mut self) -> Result<P::Array<Bingpai<'a, P>>, BipaiError> {
         if self.cursor != 0 {
             return Err(BipaiError::AlreadyDealt);
         }
 
-        let hands = core::array::from_fn(|seat| {
+        const TILES_PER_BATCH: usize = 4;
+        const BATCH_ROUNDS: usize = 3;
+        let tiles_per_round = TILES_PER_BATCH * P::COUNT;
+        let final_round_start = BATCH_ROUNDS * tiles_per_round;
+        let hands = P::array_from_fn(|seat| {
             let mut hand = Bingpai::new(self.inventory);
-            let offset = seat * 4;
-            for start in [0, 16, 32] {
-                for &tile in &self.tiles[start + offset..start + offset + 4] {
+            let offset = seat * TILES_PER_BATCH;
+            for round in 0..BATCH_ROUNDS {
+                let start = round * tiles_per_round + offset;
+                for &tile in &self.tiles[start..start + TILES_PER_BATCH] {
                     hand.add(tile).expect("the wall matches the inventory");
                 }
             }
-            hand.add(self.tiles[48 + seat])
+            hand.add(self.tiles[final_round_start + seat])
                 .expect("the wall matches the inventory");
             hand
         });
-        self.cursor = 52;
+        self.cursor = final_round_start + P::COUNT;
         Ok(hands)
+    }
+}
+
+impl<'a> Bipai<'a, FourPlayer> for SequentialBipai<'a, FourPlayer> {
+    fn qipai(&mut self) -> Result<[Bingpai<'a, FourPlayer>; 4], BipaiError> {
+        self.deal_initial_hands()
     }
 
     fn zimo(&mut self, _seat: Seat<FourPlayer>) -> Result<TileKind, BipaiError> {

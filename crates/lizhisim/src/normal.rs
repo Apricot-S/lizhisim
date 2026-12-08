@@ -205,7 +205,7 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, P, B, Phase> {
 impl<'a, B: Bipai<'a, FourPlayer>, Phase> RoundState<'a, FourPlayer, B, Phase> {
     fn observation(&self, seat: usize) -> Observation<FourPlayer> {
         let mut observation = opening_observation(&self.players[seat]);
-        observation.rivers = std::array::from_fn(|index| {
+        observation.rivers = FourPlayer::array_from_fn(|index| {
             self.players[index]
                 .he()
                 .iter()
