@@ -49,6 +49,9 @@ pub trait Bipai<'a, P: PlayerCount> {
     /// The revealed baopai indicators in reveal order. Empty before the first reveal.
     fn baopai_indicators(&self) -> &[TileKind];
 
+    /// The number of tiles remaining in the live wall.
+    fn remaining(&self) -> usize;
+
     /// Draws one tile from the live wall for the given seat.
     fn zimo(&mut self, seat: Seat<P>) -> Result<TileKind, BipaiError>;
 }
@@ -62,6 +65,7 @@ pub struct SequentialBipai<'a, P: PlayerCount> {
     tiles: &'a [TileKind],
     inventory: &'a TileInventory<P>,
     cursor: usize,
+    remaining: usize,
     baopai_indicators: heapless::Vec<TileKind, BAOPAI_INDICATOR_COUNT>,
 }
 
@@ -96,6 +100,7 @@ impl<'a, P: PlayerCount> SequentialBipai<'a, P> {
             tiles,
             inventory,
             cursor: 0,
+            remaining: tiles.len() - WANGPAI_LEN,
             baopai_indicators: heapless::Vec::new(),
         })
     }
@@ -124,7 +129,9 @@ impl<'a, P: PlayerCount> Bipai<'a, P> for SequentialBipai<'a, P> {
                 .expect("the wall matches the inventory");
             hand
         });
-        self.cursor = final_round_start + P::COUNT;
+        let dealt = final_round_start + P::COUNT;
+        self.cursor += dealt;
+        self.remaining -= dealt;
         Ok(hands)
     }
 
@@ -148,16 +155,21 @@ impl<'a, P: PlayerCount> Bipai<'a, P> for SequentialBipai<'a, P> {
         self.baopai_indicators.as_slice()
     }
 
+    fn remaining(&self) -> usize {
+        self.remaining
+    }
+
     fn zimo(&mut self, _seat: Seat<P>) -> Result<TileKind, BipaiError> {
         if self.cursor == 0 {
             return Err(BipaiError::NotDealt);
         }
-        if self.cursor >= self.tiles.len() - WANGPAI_LEN {
+        if self.remaining == 0 {
             return Err(BipaiError::LiveWallExhausted);
         }
 
         let tile = self.tiles[self.cursor];
         self.cursor += 1;
+        self.remaining -= 1;
         Ok(tile)
     }
 }
@@ -238,6 +250,19 @@ mod tests {
         let dealer = Seat::from_index(0).unwrap();
         let drawn: [TileKind; 5] = core::array::from_fn(|_| wall.zimo(dealer).unwrap());
         assert_eq!(drawn, tiles[52..57]);
+    }
+
+    #[test]
+    fn tracks_live_tiles_through_dealing_and_drawing() {
+        let (tiles, inventory) = wall();
+        let mut wall = SequentialBipai::new(&tiles, &inventory).unwrap();
+        assert_eq!(wall.remaining(), 122);
+        wall.qipai().unwrap();
+        assert_eq!(wall.remaining(), 70);
+        wall.reveal_baopai_indicator().unwrap();
+        assert_eq!(wall.remaining(), 70);
+        wall.zimo(Seat::from_index(0).unwrap()).unwrap();
+        assert_eq!(wall.remaining(), 69);
     }
 
     #[test]

@@ -58,6 +58,11 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, P, B, Phase> {
         self.bipai.baopai_indicators()
     }
 
+    /// The number of tiles remaining in the live wall.
+    pub fn remaining(&self) -> usize {
+        self.bipai.remaining()
+    }
+
     fn transition<Next>(self, phase: Next) -> RoundState<'a, P, B, Next> {
         RoundState {
             bipai: self.bipai,

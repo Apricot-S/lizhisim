@@ -50,12 +50,18 @@ impl<P: PlayerCount> AgentContext<P> {
 
 /// A snapshot of the information visible to one seat at delivery.
 pub struct Observation<P: PlayerCount> {
+    remaining: usize,
     hand: Vec<TileKind>,
     rivers: [Vec<TileKind>; 4],
     players: PhantomData<fn() -> P>,
 }
 
 impl<P: PlayerCount> Observation<P> {
+    /// The number of tiles remaining in the live wall at this observation.
+    pub fn remaining(&self) -> usize {
+        self.remaining
+    }
+
     pub fn river(&self, seat: Seat<P>) -> &[TileKind] {
         &self.rivers[usize::from(seat.index())]
     }

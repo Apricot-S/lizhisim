@@ -86,6 +86,7 @@ pub fn run_round_4p(
         return Err(RunError::ForeignAgentHandle);
     }
     let (mut round, _) = RoundState::new(bipai, zhuangjia, baopai_enabled)?;
+    let opening_remaining = round.remaining();
     let mut pending = Vec::with_capacity(4);
     for (position, handle) in seats.into_iter().enumerate() {
         let seat = Seat::from_index(position as u8).expect("the seat must be in range");
@@ -124,6 +125,7 @@ pub fn run_round_4p(
                         if !*round_started {
                             let obs = opening_observation(
                                 &round.players()[usize::from(starting_seat.index())],
+                                opening_remaining,
                             );
                             *notification = registry
                                 .get_mut(*handle)
@@ -144,7 +146,7 @@ pub fn run_round_4p(
             {
                 let request = DecisionRequest {
                     context: opening_context(seat),
-                    observation: round_observation(round.players(), seat),
+                    observation: round_observation(round.players(), seat, round.remaining()),
                     request_id,
                     legal_actions: actions.clone(),
                 };
@@ -194,7 +196,7 @@ pub fn run_round_4p(
                 .ok_or(RunError::ForeignAgentHandle)?
                 .end_round(
                     opening_context(seat),
-                    round_observation(ended.players(), seat),
+                    round_observation(ended.players(), seat, ended.remaining()),
                 ),
         );
     }
@@ -226,17 +228,22 @@ fn opening_context<P: PlayerCount>(seat: Seat<P>) -> AgentContext<P> {
 fn round_observation(
     players: &[Player<'_, FourPlayer>; 4],
     seat: Seat<FourPlayer>,
+    remaining: usize,
 ) -> Observation<FourPlayer> {
-    let mut observation = opening_observation(&players[usize::from(seat.index())]);
+    let mut observation = opening_observation(&players[usize::from(seat.index())], remaining);
     observation.rivers = FourPlayer::array_from_fn(|index| {
         players[index].he().iter().map(|sipai| sipai.kind).collect()
     });
     observation
 }
 
-fn opening_observation(player: &Player<'_, FourPlayer>) -> Observation<FourPlayer> {
+fn opening_observation(
+    player: &Player<'_, FourPlayer>,
+    remaining: usize,
+) -> Observation<FourPlayer> {
     let zimopai = player.zimopai();
     Observation {
+        remaining,
         hand: TileKind::ALL
             .into_iter()
             .flat_map(|kind| {
