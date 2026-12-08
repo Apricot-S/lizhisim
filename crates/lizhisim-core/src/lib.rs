@@ -4,22 +4,12 @@
 
 #![no_std]
 
-mod action;
-mod bingpai;
-mod bipai;
-mod player;
-mod player_count;
+pub mod action;
+pub mod bingpai;
+pub mod bipai;
+pub mod player;
+pub mod player_count;
 pub mod round;
-mod seat;
-mod tile;
-mod tile_inventory;
-
-pub use action::{Action, Dapai};
-pub use bingpai::{Bingpai, BingpaiError};
-pub use bipai::{Bipai, BipaiError, SequentialBipai};
-pub use player::{Player, PlayerError, Sipai};
-pub use player_count::{FourPlayer, PlayerCount, ThreePlayer};
-pub use round::RoundError;
-pub use seat::Seat;
-pub use tile::{TileCounts, TileKind};
-pub use tile_inventory::{TileInventory, TileInventoryError};
+pub mod seat;
+pub mod tile;
+pub mod tile_inventory;

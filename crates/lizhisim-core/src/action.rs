@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // This file is part of https://github.com/Apricot-S/lizhisim
 
-use crate::TileKind;
+use crate::tile::TileKind;
 
 /// An action that can be chosen during a round.
 #[non_exhaustive]

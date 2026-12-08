@@ -5,7 +5,9 @@
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::{Agent, PlayerCount};
+use lizhisim_core::player_count::PlayerCount;
+
+use super::Agent;
 
 /// Identifies one agent in the registry that issued the handle.
 pub struct AgentHandle<P: PlayerCount> {
@@ -71,8 +73,10 @@ impl<P: PlayerCount> Default for AgentRegistry<'_, P> {
 
 #[cfg(test)]
 mod tests {
+    use lizhisim_core::player_count::FourPlayer;
+
     use super::*;
-    use crate::{AgentFuture, DecisionBatch, DecisionReplies, FourPlayer};
+    use crate::{AgentFuture, DecisionBatch, DecisionReplies};
 
     #[derive(Default)]
     struct Counter(usize);

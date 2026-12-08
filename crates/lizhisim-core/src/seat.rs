@@ -4,7 +4,7 @@
 
 use core::marker::PhantomData;
 
-use crate::PlayerCount;
+use crate::player_count::PlayerCount;
 
 /// A participant's fixed position within a game. Position zero is the initial dealer.
 #[derive(Debug, PartialEq, Eq, Hash)]

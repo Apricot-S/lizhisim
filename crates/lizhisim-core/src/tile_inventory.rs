@@ -6,7 +6,10 @@ use core::marker::PhantomData;
 
 use thiserror::Error;
 
-use crate::{FourPlayer, PlayerCount, ThreePlayer, TileCounts, TileKind};
+use crate::{
+    player_count::{FourPlayer, PlayerCount, ThreePlayer},
+    tile::{TileCounts, TileKind},
+};
 
 const THREE_PLAYER_EXCLUDED_TILES: &[TileKind] = &[
     TileKind::M2,

@@ -4,7 +4,11 @@
 
 use thiserror::Error;
 
-use crate::{PlayerCount, TileCounts, TileInventory, TileKind};
+use crate::{
+    player_count::PlayerCount,
+    tile::{TileCounts, TileKind},
+    tile_inventory::TileInventory,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum BingpaiError {
@@ -59,7 +63,7 @@ impl<'a, P: PlayerCount> Bingpai<'a, P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FourPlayer;
+    use crate::player_count::FourPlayer;
 
     fn inventory() -> TileInventory<FourPlayer> {
         let mut counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });

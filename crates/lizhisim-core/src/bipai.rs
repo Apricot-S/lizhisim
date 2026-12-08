@@ -4,7 +4,13 @@
 
 use thiserror::Error;
 
-use crate::{Bingpai, PlayerCount, Seat, TileCounts, TileInventory, TileKind};
+use crate::{
+    bingpai::Bingpai,
+    player_count::PlayerCount,
+    seat::Seat,
+    tile::{TileCounts, TileKind},
+    tile_inventory::TileInventory,
+};
 
 const WANGPAI_LEN: usize = 14;
 
@@ -123,7 +129,7 @@ impl<'a, P: PlayerCount> Bipai<'a, P> for SequentialBipai<'a, P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FourPlayer, ThreePlayer};
+    use crate::player_count::{FourPlayer, ThreePlayer};
 
     fn wall() -> ([TileKind; 136], TileInventory<FourPlayer>) {
         let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });

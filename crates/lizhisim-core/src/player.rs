@@ -4,7 +4,12 @@
 
 use thiserror::Error;
 
-use crate::{Bingpai, BingpaiError, Dapai, PlayerCount, TileKind};
+use crate::{
+    action::Dapai,
+    bingpai::{Bingpai, BingpaiError},
+    player_count::PlayerCount,
+    tile::TileKind,
+};
 
 const HE_CAPACITY: usize = 27;
 
@@ -128,7 +133,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FourPlayer, TileInventory};
+    use crate::{player_count::FourPlayer, tile_inventory::TileInventory};
 
     fn inventory() -> TileInventory<FourPlayer> {
         TileInventory::new(TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 }))

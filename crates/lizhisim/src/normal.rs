@@ -9,13 +9,21 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::Duration;
 
-use lizhisim_core::round::{RoundState, ZimoOutcome};
-
-use crate::{
-    Action, AgentContext, AgentRegistry, Agents4, DecisionRequest, FourPlayer, Observation, Player,
-    PlayerCount, RecordSink, RunError, Seat, SequentialBipai, Settings, StopHandle, TileInventory,
-    TileKind,
+use lizhisim_core::{
+    action::Action,
+    bipai::SequentialBipai,
+    player::Player,
+    player_count::{FourPlayer, PlayerCount},
+    round::{RoundState, ZimoOutcome},
+    seat::Seat,
+    tile::TileKind,
+    tile_inventory::TileInventory,
 };
+
+use super::{
+    AgentContext, Agents4, DecisionRequest, Observation, RecordSink, RunError, Settings, StopHandle,
+};
+use crate::registry::AgentRegistry;
 
 struct RunWake(thread::Thread);
 

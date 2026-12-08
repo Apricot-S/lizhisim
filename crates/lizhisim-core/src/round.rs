@@ -4,7 +4,13 @@
 
 use thiserror::Error;
 
-use crate::{Action, Bipai, BipaiError, Dapai, Player, PlayerCount, PlayerError, Seat};
+use crate::{
+    action::{Action, Dapai},
+    bipai::{Bipai, BipaiError},
+    player::{Player, PlayerError},
+    player_count::PlayerCount,
+    seat::Seat,
+};
 
 /// An operation failed while starting or advancing a round.
 #[derive(Debug, PartialEq, Eq, Error)]
@@ -114,7 +120,10 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitZimo<P>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FourPlayer, SequentialBipai, TileInventory, TileKind};
+    use crate::{
+        bipai::SequentialBipai, player_count::FourPlayer, tile::TileKind,
+        tile_inventory::TileInventory,
+    };
 
     fn wall() -> ([TileKind; 136], TileInventory<FourPlayer>) {
         let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });

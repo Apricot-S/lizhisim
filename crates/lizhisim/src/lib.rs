@@ -12,6 +12,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use lizhisim_core::*;
+pub use lizhisim_core::{
+    action::{Action, Dapai},
+    bingpai::{Bingpai, BingpaiError},
+    bipai::{Bipai, BipaiError, SequentialBipai},
+    player::{Player, PlayerError, Sipai},
+    player_count::{FourPlayer, PlayerCount, ThreePlayer},
+    round::RoundError,
+    seat::Seat,
+    tile::{TileCounts, TileKind},
+    tile_inventory::{TileInventory, TileInventoryError},
+};
 pub use lizhisim_rules as rules;
 
 pub use crate::normal::run_normal_4p;
