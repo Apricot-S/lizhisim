@@ -10,9 +10,9 @@ use std::thread;
 use std::time::Duration;
 
 use crate::{
-    Action, AgentContext, AgentRegistry, Agents4, Bingpai, Bipai, BipaiError, Dapai,
-    DecisionRequest, FourPlayer, Observation, Player, PlayerCount, PlayerError, RecordSink,
-    RoundError, RunError, Seat, SequentialBipai, Settings, StopHandle, TileInventory, TileKind,
+    Action, AgentContext, AgentRegistry, Agents4, Bipai, BipaiError, Dapai, DecisionRequest,
+    FourPlayer, Observation, Player, PlayerCount, PlayerError, RecordSink, RoundError, RunError,
+    Seat, SequentialBipai, Settings, StopHandle, TileInventory, TileKind,
 };
 
 struct RunWake(thread::Thread);
@@ -235,10 +235,7 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
 
     fn legal_actions(&self) -> impl Iterator<Item = Action> {
         let player = &self.players.as_ref()[usize::from(self.phase.seat.index())];
-        let moqie = player
-            .zimopai()
-            .map(|tile| Action::Dapai(Dapai::Moqie(tile)));
-        opening_dapai(player.bingpai()).chain(moqie)
+        player.dapai_candidates().map(Action::Dapai)
     }
 
     fn dapai(mut self, dapai: Dapai) -> Result<RoundState<'a, P, B, AwaitZimo<P>>, RoundError> {
@@ -312,13 +309,6 @@ fn opening_bipai(inventory: &TileInventory<FourPlayer>) -> Vec<TileKind> {
     bipai.into_iter().map(|(_, kind)| kind).collect()
 }
 
-fn opening_dapai<P: PlayerCount>(hand: &Bingpai<'_, P>) -> impl Iterator<Item = Action> {
-    TileKind::ALL
-        .into_iter()
-        .filter(move |&kind| hand.count(kind) > 0)
-        .map(|kind| Action::Dapai(Dapai::Shouqie(kind)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,23 +338,5 @@ mod tests {
         };
         assert_eq!(next_turn.phase.seat.index(), 0);
         assert_eq!(next_turn.players[0].zimopai(), Some(tiles[53]));
-    }
-
-    #[test]
-    fn opening_dapai_collapse_repeated_tiles() {
-        use TileKind::{M1, P2};
-        let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
-        let inventory = TileInventory::<FourPlayer>::new(counts).unwrap();
-        let mut hand = Bingpai::new(&inventory);
-        for kind in [M1, M1, P2] {
-            hand.add(kind).unwrap();
-        }
-        assert_eq!(
-            opening_dapai(&hand).collect::<Vec<_>>(),
-            vec![
-                Action::Dapai(Dapai::Shouqie(M1)),
-                Action::Dapai(Dapai::Shouqie(P2))
-            ]
-        );
     }
 }

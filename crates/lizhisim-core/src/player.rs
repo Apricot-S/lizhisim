@@ -68,6 +68,16 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         &self.he
     }
 
+    /// Lists one hand discard per tile kind, followed by the drawn-tile discard if present.
+    /// The caller determines whether the player may discard.
+    pub fn dapai_candidates(&self) -> impl Iterator<Item = Dapai> {
+        TileKind::ALL
+            .into_iter()
+            .filter(move |&kind| self.bingpai.count(kind) > 0)
+            .map(Dapai::Shouqie)
+            .chain(self.zimopai.map(Dapai::Moqie))
+    }
+
     /// Stores a tile drawn from the wall separately from the concealed hand.
     ///
     /// Returns an error if a drawn tile is already held.
@@ -184,6 +194,42 @@ mod tests {
         player.zimo(TileKind::M1).unwrap();
         let _ = player.zimo(TileKind::M2);
         assert_eq!(player.zimopai(), Some(TileKind::M1));
+    }
+
+    #[test]
+    fn lists_one_shouqie_candidate_per_tile_kind() {
+        use TileKind::{M1, P2};
+
+        let inventory = inventory();
+        let mut hand = Bingpai::new(&inventory);
+        for kind in [M1, M1, P2] {
+            hand.add(kind).unwrap();
+        }
+        let player = Player::new(hand);
+
+        assert!(
+            player
+                .dapai_candidates()
+                .eq([Dapai::Shouqie(M1), Dapai::Shouqie(P2)])
+        );
+    }
+
+    #[test]
+    fn appends_moqie_after_shouqie_candidates() {
+        use TileKind::{M1, P2};
+
+        let inventory = inventory();
+        let mut hand = Bingpai::new(&inventory);
+        hand.add(M1).unwrap();
+        hand.add(P2).unwrap();
+        let mut player = Player::new(hand);
+        player.zimo(M1).unwrap();
+
+        assert!(player.dapai_candidates().eq([
+            Dapai::Shouqie(M1),
+            Dapai::Shouqie(P2),
+            Dapai::Moqie(M1),
+        ]));
     }
 
     #[test]
