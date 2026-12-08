@@ -64,6 +64,7 @@ pub fn run_normal_4p(
         order.map(|index| slots[index]),
         zhuangjia,
         bipai,
+        true,
         stop,
     )
 }
@@ -72,17 +73,19 @@ pub fn run_normal_4p(
 ///
 /// `seats` is indexed by fixed seat, and `zhuangjia` identifies this round's first
 /// seat to receive tiles. The wall is consumed in the order provided by the caller.
+/// The initial baopai indicator is revealed only if `baopai_enabled` is true.
 pub fn run_round_4p(
     registry: &mut AgentRegistry<'_, FourPlayer>,
     seats: [AgentHandle<FourPlayer>; 4],
     zhuangjia: Seat<FourPlayer>,
     bipai: SequentialBipai<'_, FourPlayer>,
+    baopai_enabled: bool,
     stop: StopHandle,
 ) -> Result<(), RunError> {
     if seats.iter().any(|handle| !registry.contains(*handle)) {
         return Err(RunError::ForeignAgentHandle);
     }
-    let mut round = RoundState::new(bipai, zhuangjia)?;
+    let (mut round, _) = RoundState::new(bipai, zhuangjia, baopai_enabled)?;
     let mut pending = Vec::with_capacity(4);
     for (position, handle) in seats.into_iter().enumerate() {
         let seat = Seat::from_index(position as u8).expect("the seat must be in range");
@@ -170,7 +173,9 @@ pub fn run_round_4p(
             thread::park_timeout(Duration::from_millis(50));
         };
 
-        match round.dapai(dapai)?.zimo()? {
+        let (awaiting_draw, _) = round.dapai(dapai)?;
+        let (outcome, _) = awaiting_draw.zimo()?;
+        match outcome {
             ZimoOutcome::Drew(next_turn) => round = next_turn,
             ZimoOutcome::Ended(ended) => break ended,
         }

@@ -7,6 +7,7 @@
 pub mod action;
 pub mod bingpai;
 pub mod bipai;
+pub mod event;
 pub mod player;
 pub mod player_count;
 pub mod round;

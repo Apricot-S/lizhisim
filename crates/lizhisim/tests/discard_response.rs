@@ -69,7 +69,7 @@ fn next_discard_after(response: Action) -> (Seat<FourPlayer>, Vec<Action>, TileK
         let mut registry = AgentRegistry::new();
         let handle = registry.register(&mut probe);
         let zhuangjia = Seat::from_index(0).unwrap();
-        run_round_4p(&mut registry, [handle; 4], zhuangjia, bipai, stop)
+        run_round_4p(&mut registry, [handle; 4], zhuangjia, bipai, true, stop)
     };
     assert!(matches!(outcome, Err(RunError::UserStop)), "{outcome:?}");
     let (seat, actions) = probe
