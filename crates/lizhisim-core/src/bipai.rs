@@ -4,9 +4,9 @@
 
 use thiserror::Error;
 
-use crate::{Bingpai, FourPlayer, PlayerCount, Seat, TileCounts, TileInventory, TileKind};
+use crate::{Bingpai, PlayerCount, Seat, TileCounts, TileInventory, TileKind};
 
-const FOUR_PLAYER_WANGPAI_LEN: usize = 14;
+const WANGPAI_LEN: usize = 14;
 
 #[derive(Debug, PartialEq, Eq, Error)]
 pub enum BipaiError {
@@ -76,7 +76,9 @@ impl<'a, P: PlayerCount> SequentialBipai<'a, P> {
             cursor: 0,
         })
     }
+}
 
+impl<'a, P: PlayerCount> Bipai<'a, P> for SequentialBipai<'a, P> {
     fn qipai(&mut self) -> Result<P::Array<Bingpai<'a, P>>, BipaiError> {
         if self.cursor != 0 {
             return Err(BipaiError::AlreadyDealt);
@@ -102,18 +104,12 @@ impl<'a, P: PlayerCount> SequentialBipai<'a, P> {
         self.cursor = final_round_start + P::COUNT;
         Ok(hands)
     }
-}
 
-impl<'a> Bipai<'a, FourPlayer> for SequentialBipai<'a, FourPlayer> {
-    fn qipai(&mut self) -> Result<[Bingpai<'a, FourPlayer>; 4], BipaiError> {
-        SequentialBipai::qipai(self)
-    }
-
-    fn zimo(&mut self, _seat: Seat<FourPlayer>) -> Result<TileKind, BipaiError> {
+    fn zimo(&mut self, _seat: Seat<P>) -> Result<TileKind, BipaiError> {
         if self.cursor == 0 {
             return Err(BipaiError::NotDealt);
         }
-        if self.cursor >= self.tiles.len() - FOUR_PLAYER_WANGPAI_LEN {
+        if self.cursor >= self.tiles.len() - WANGPAI_LEN {
             return Err(BipaiError::LiveWallExhausted);
         }
 
@@ -126,11 +122,37 @@ impl<'a> Bipai<'a, FourPlayer> for SequentialBipai<'a, FourPlayer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{FourPlayer, ThreePlayer};
 
     fn wall() -> ([TileKind; 136], TileInventory<FourPlayer>) {
         let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
         let tiles = core::array::from_fn(|index| TileKind::ALL[index / 4]);
         (tiles, TileInventory::new(counts).unwrap())
+    }
+
+    #[test]
+    fn three_player_draws_leave_fourteen_tiles_in_the_dead_wall() {
+        use TileKind::{M2, M3, M4, M5, M6, M7, M8};
+
+        let counts = TileKind::ALL.map(|kind| {
+            if kind.is_hong_baopai() || matches!(kind, M2 | M3 | M4 | M5 | M6 | M7 | M8) {
+                0
+            } else {
+                4
+            }
+        });
+        let inventory = TileInventory::<ThreePlayer>::new(counts).unwrap();
+        let mut kinds = TileKind::ALL
+            .into_iter()
+            .flat_map(|kind| core::iter::repeat_n(kind, usize::from(inventory.count(kind))));
+        let tiles: [_; 108] = core::array::from_fn(|_| kinds.next().unwrap());
+        let mut wall = SequentialBipai::new(&tiles, &inventory).unwrap();
+        wall.qipai().unwrap();
+        let seat = Seat::from_index(0).unwrap();
+        for _ in 0..55 {
+            wall.zimo(seat).unwrap();
+        }
+        assert_eq!(wall.zimo(seat), Err(BipaiError::LiveWallExhausted));
     }
 
     #[test]
