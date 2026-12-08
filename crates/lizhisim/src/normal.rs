@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use lizhisim_core::{
     action::Action,
-    bipai::SequentialBipai,
+    bipai::{Bipai, SequentialBipai},
     player::Player,
     player_count::{FourPlayer, PlayerCount},
     seat::Seat,
@@ -86,7 +86,7 @@ pub fn run_round_4p(
         return Err(RunError::ForeignAgentHandle);
     }
     let (mut round, _) = RoundState::new(bipai, zhuangjia, baopai_enabled)?;
-    let opening_remaining = round.remaining();
+    let opening_remaining = round.bipai().remaining();
     let mut pending = Vec::with_capacity(4);
     for (position, handle) in seats.into_iter().enumerate() {
         let seat = Seat::from_index(position as u8).expect("the seat must be in range");
@@ -146,7 +146,11 @@ pub fn run_round_4p(
             {
                 let request = DecisionRequest {
                     context: opening_context(seat),
-                    observation: round_observation(round.players(), seat, round.remaining()),
+                    observation: round_observation(
+                        round.players(),
+                        seat,
+                        round.bipai().remaining(),
+                    ),
                     request_id,
                     legal_actions: actions.clone(),
                 };
@@ -196,7 +200,7 @@ pub fn run_round_4p(
                 .ok_or(RunError::ForeignAgentHandle)?
                 .end_round(
                     opening_context(seat),
-                    round_observation(ended.players(), seat, ended.remaining()),
+                    round_observation(ended.players(), seat, ended.bipai().remaining()),
                 ),
         );
     }

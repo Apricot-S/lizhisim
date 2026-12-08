@@ -8,7 +8,6 @@ use lizhisim_core::{
     player::{Player, PlayerError},
     player_count::PlayerCount,
     seat::Seat,
-    tile::TileKind,
 };
 use thiserror::Error;
 
@@ -53,14 +52,9 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, P, B, Phase> {
         &self.players
     }
 
-    /// The revealed baopai indicators in reveal order.
-    pub fn baopai_indicators(&self) -> &[TileKind] {
-        self.bipai.baopai_indicators()
-    }
-
-    /// The number of tiles remaining in the live wall.
-    pub fn remaining(&self) -> usize {
-        self.bipai.remaining()
+    /// The wall used by this round.
+    pub fn bipai(&self) -> &B {
+        &self.bipai
     }
 
     fn transition<Next>(self, phase: Next) -> RoundState<'a, P, B, Next> {
@@ -164,7 +158,8 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitZimo<P>> {
 mod tests {
     use super::*;
     use lizhisim_core::{
-        bipai::SequentialBipai, player_count::FourPlayer, tile_inventory::TileInventory,
+        bipai::SequentialBipai, player_count::FourPlayer, tile::TileKind,
+        tile_inventory::TileInventory,
     };
 
     fn wall() -> ([TileKind; 136], TileInventory<FourPlayer>) {
