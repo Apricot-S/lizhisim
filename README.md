@@ -10,6 +10,8 @@ AI / reinforcement learning 用途を主目的とする、日本式リーチ麻�
 
 CI、repository metadata、toolchain、ライセンスは維持しています。作業上の指針は [AGENTS.md](AGENTS.md) を参照してください。
 
+設計文書やコードの英字識別子の表記は [用語集](docs/glossary.md) を参照してください。
+
 ## License
 
 Copyright (c) Apricot S. All rights reserved.
