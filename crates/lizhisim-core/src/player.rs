@@ -105,6 +105,10 @@ impl<'a, P: PlayerCount> Player<'a, P> {
     /// Lists the distinct triplets that can claim the given seat's discard.
     pub fn peng_candidates(&self, from: Seat<P>, tile: TileKind) -> impl Iterator<Item = Peng<P>> {
         use TileKind::*;
+        if self.fulu.is_full() {
+            return [None; 3].into_iter().flatten();
+        }
+
         let (ordinary, red) = match tile {
             M0 | M5 => (M5, Some(M0)),
             P0 | P5 => (P5, Some(P0)),
@@ -113,21 +117,21 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         };
         let count = self.bingpai.count(ordinary);
         let red_count = red.map_or(0, |r| self.bingpai.count(r));
-        let has_room = !self.fulu.is_full();
         [
             (count >= 2).then_some([ordinary; 2]),
             red.filter(|_| count >= 1 && red_count >= 1)
                 .map(|r| [ordinary, r]),
             red.filter(|_| red_count >= 2).map(|r| [r; 2]),
         ]
+        .map(|pair| {
+            pair.map(|consumed| Peng {
+                from,
+                tile,
+                consumed,
+            })
+        })
         .into_iter()
         .flatten()
-        .filter(move |_| has_room)
-        .map(move |consumed| Peng {
-            from,
-            tile,
-            consumed,
-        })
     }
 
     /// Stores a tile drawn from the wall separately from the concealed hand.
