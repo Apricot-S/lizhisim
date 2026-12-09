@@ -19,8 +19,8 @@ use crate::event::Event;
 #[derive(Debug, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum RoundError {
-    #[error("the triplet claim does not match the pending discard")]
-    PengDiscardMismatch,
+    #[error("the claimed discard does not match the pending discard")]
+    ClaimedDiscardMismatch,
     #[error("the wall operation failed")]
     Bipai(#[from] BipaiError),
     #[error("the player operation failed")]
@@ -200,7 +200,7 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
             ..
         } = self.phase;
         if peng.from.index() != actor.index() || peng.tile != kind {
-            return Err(RoundError::PengDiscardMismatch);
+            return Err(RoundError::ClaimedDiscardMismatch);
         }
         self.players.as_mut()[usize::from(responder.index())].peng(peng)?;
         self.players.as_mut()[usize::from(actor.index())].mark_last_discard_called(responder);
@@ -372,7 +372,7 @@ mod tests {
         ] {
             assert!(matches!(
                 after_discard().peng(invalid),
-                Err(RoundError::PengDiscardMismatch)
+                Err(RoundError::ClaimedDiscardMismatch)
             ));
         }
         assert!(response.legal_actions().eq([

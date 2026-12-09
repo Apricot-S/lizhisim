@@ -39,6 +39,7 @@ impl<P: PlayerCount> Clone for Sipai<P> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[non_exhaustive]
 pub enum PlayerError {
     #[error("the player already holds a drawn tile")]
     AlreadyHasZimopai,
@@ -46,8 +47,8 @@ pub enum PlayerError {
     ZimopaiMismatch { kind: TileKind },
     #[error("the player's river is full")]
     HeFull,
-    #[error("the player cannot form a triplet with {kind:?}")]
-    CannotPeng { kind: TileKind },
+    #[error("the selected meld is not a legal candidate for {tile:?}")]
+    InvalidFuluCandidate { tile: TileKind },
     #[error(transparent)]
     Bingpai(#[from] BingpaiError),
 }
@@ -193,7 +194,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
             .peng_candidates(peng.from, peng.tile)
             .any(|candidate| candidate.consumed == peng.consumed)
         {
-            return Err(PlayerError::CannotPeng { kind: peng.tile });
+            return Err(PlayerError::InvalidFuluCandidate { tile: peng.tile });
         }
         let [a, b] = peng.consumed;
         self.bingpai.remove(a)?;
