@@ -19,6 +19,7 @@ use lizhisim_core::{
     tile_inventory::TileInventory,
 };
 use lizhisim_engine::round::{RoundState, ZimoOutcome};
+use lizhisim_rules::RuleSet;
 
 use super::{
     AgentContext, Agents4, DecisionRequest, Observation, RecordSink, RunError, Settings, StopHandle,
@@ -64,7 +65,7 @@ pub fn run_normal_4p(
         order.map(|index| slots[index]),
         zhuangjia,
         bipai,
-        true,
+        &RuleSet::new(true),
         stop,
     )
 }
@@ -73,19 +74,19 @@ pub fn run_normal_4p(
 ///
 /// `seats` is indexed by fixed seat, and `zhuangjia` identifies this round's first
 /// seat to receive tiles. The wall is consumed in the order provided by the caller.
-/// The initial baopai indicator is revealed only if `baopai_enabled` is true.
+/// The initial baopai indicator is revealed only if the rules enable baopai.
 pub fn run_round_4p(
     registry: &mut AgentRegistry<'_, FourPlayer>,
     seats: [AgentHandle<FourPlayer>; 4],
     zhuangjia: Seat<FourPlayer>,
     bipai: SequentialBipai<'_, FourPlayer>,
-    baopai_enabled: bool,
+    rules: &RuleSet<FourPlayer>,
     stop: StopHandle,
 ) -> Result<(), RunError> {
     if seats.iter().any(|handle| !registry.contains(*handle)) {
         return Err(RunError::ForeignAgentHandle);
     }
-    let (mut round, _) = RoundState::new(bipai, zhuangjia, baopai_enabled)?;
+    let (mut round, _) = RoundState::new(rules, bipai, zhuangjia)?;
     let opening_remaining = round.bipai().remaining();
     let mut pending = Vec::with_capacity(4);
     for (position, handle) in seats.into_iter().enumerate() {

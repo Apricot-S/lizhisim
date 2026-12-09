@@ -9,6 +9,7 @@ use lizhisim_core::{
     player_count::PlayerCount,
     seat::Seat,
 };
+use lizhisim_rules::RuleSet;
 use thiserror::Error;
 
 use crate::event::Event;
@@ -40,13 +41,14 @@ pub struct AwaitZimo<P: PlayerCount> {
 pub struct Ended;
 
 /// The wall and fixed-seat player states for one round.
-pub struct RoundState<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> {
+pub struct RoundState<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>, Phase> {
+    rules: &'rules RuleSet<P>,
     bipai: B,
     players: P::Array<Player<'a, P>>,
     phase: Phase,
 }
 
-impl<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, P, B, Phase> {
+impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, 'rules, P, B, Phase> {
     /// The players in fixed seat order, starting with the initial zhuangjia.
     pub fn players(&self) -> &P::Array<Player<'a, P>> {
         &self.players
@@ -57,8 +59,9 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, P, B, Phase> {
         &self.bipai
     }
 
-    fn transition<Next>(self, phase: Next) -> RoundState<'a, P, B, Next> {
+    fn transition<Next>(self, phase: Next) -> RoundState<'a, 'rules, P, B, Next> {
         RoundState {
+            rules: self.rules,
             bipai: self.bipai,
             players: self.players,
             phase,
@@ -66,18 +69,18 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, P, B, Phase> {
     }
 }
 
-impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
+impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, AwaitDapai<P>> {
     /// Deals the initial hands, optionally reveals baopai, and prepares the first discard.
     pub fn new(
+        rules: &'rules RuleSet<P>,
         mut bipai: B,
         zhuangjia: Seat<P>,
-        baopai_enabled: bool,
     ) -> RoundResult<Self, impl Iterator<Item = Event<P>>> {
         let zhuangjia_index = usize::from(zhuangjia.index());
         let mut hands = bipai.qipai()?;
         // The deal starts at the dealer, while players are indexed by fixed seat.
         hands.as_mut().rotate_right(zhuangjia_index);
-        let baopai_indicator = if baopai_enabled {
+        let baopai_indicator = if rules.baopai_enabled() {
             Some(bipai.reveal_baopai_indicator()?)
         } else {
             None
@@ -93,6 +96,7 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
             baopai_indicator,
         };
         let round = Self {
+            rules,
             bipai,
             players: P::map_array(hands, Player::new),
             phase: AwaitDapai { seat: zhuangjia },
@@ -115,7 +119,8 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
     pub fn dapai(
         mut self,
         dapai: Dapai,
-    ) -> RoundResult<RoundState<'a, P, B, AwaitZimo<P>>, impl Iterator<Item = Event<P>>> {
+    ) -> RoundResult<RoundState<'a, 'rules, P, B, AwaitZimo<P>>, impl Iterator<Item = Event<P>>>
+    {
         let actor = self.phase.seat;
         let index = usize::from(actor.index());
         self.players.as_mut()[index].dapai(dapai)?;
@@ -127,14 +132,16 @@ impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitDapai<P>> {
 }
 
 /// The result of attempting to draw from the live wall.
-pub enum ZimoOutcome<'a, P: PlayerCount, B: Bipai<'a, P>> {
-    Drew(RoundState<'a, P, B, AwaitDapai<P>>),
-    Ended(RoundState<'a, P, B, Ended>),
+pub enum ZimoOutcome<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> {
+    Drew(RoundState<'a, 'rules, P, B, AwaitDapai<P>>),
+    Ended(RoundState<'a, 'rules, P, B, Ended>),
 }
 
-impl<'a, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, P, B, AwaitZimo<P>> {
+impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, AwaitZimo<P>> {
     /// Draws for the next seat or ends the round if the live wall is exhausted.
-    pub fn zimo(mut self) -> RoundResult<ZimoOutcome<'a, P, B>, impl Iterator<Item = Event<P>>> {
+    pub fn zimo(
+        mut self,
+    ) -> RoundResult<ZimoOutcome<'a, 'rules, P, B>, impl Iterator<Item = Event<P>>> {
         let seat = self.phase.seat;
         let (outcome, event) = match self.bipai.zimo(seat) {
             Ok(tile) => {
@@ -162,6 +169,9 @@ mod tests {
         tile_inventory::TileInventory,
     };
 
+    const BAOPAI: RuleSet<FourPlayer> = RuleSet::new(true);
+    const NO_BAOPAI: RuleSet<FourPlayer> = RuleSet::new(false);
+
     fn wall() -> ([TileKind; 136], TileInventory<FourPlayer>) {
         let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
         let inventory = TileInventory::new(counts).unwrap();
@@ -174,7 +184,7 @@ mod tests {
         let (tiles, inventory) = wall();
         let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
         let zhuangjia = Seat::from_index(3).unwrap();
-        let (round, _) = RoundState::new(bipai, zhuangjia, true).unwrap();
+        let (round, _) = RoundState::new(&BAOPAI, bipai, zhuangjia).unwrap();
 
         assert_eq!(round.seat(), zhuangjia);
         for (offset, kind) in TileKind::ALL[..4].iter().copied().enumerate() {
@@ -189,7 +199,7 @@ mod tests {
         let (tiles, inventory) = wall();
         let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
         let zhuangjia = Seat::from_index(3).unwrap();
-        let (_, mut events) = RoundState::new(bipai, zhuangjia, true).unwrap();
+        let (_, mut events) = RoundState::new(&BAOPAI, bipai, zhuangjia).unwrap();
 
         let Some(Event::StartRound {
             zhuangjia: starting_seat,
@@ -214,7 +224,8 @@ mod tests {
     fn completing_the_deal_emits_no_separate_draw_event() {
         let (tiles, inventory) = wall();
         let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
-        let (_, mut events) = RoundState::new(bipai, Seat::from_index(0).unwrap(), true).unwrap();
+        let (_, mut events) =
+            RoundState::new(&BAOPAI, bipai, Seat::from_index(0).unwrap()).unwrap();
 
         assert!(matches!(events.next(), Some(Event::StartRound { .. })));
         assert!(events.next().is_none());
@@ -224,7 +235,8 @@ mod tests {
     fn start_event_has_no_indicator_when_baopai_is_disabled() {
         let (tiles, inventory) = wall();
         let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
-        let (_, mut events) = RoundState::new(bipai, Seat::from_index(0).unwrap(), false).unwrap();
+        let (_, mut events) =
+            RoundState::new(&NO_BAOPAI, bipai, Seat::from_index(0).unwrap()).unwrap();
 
         assert!(matches!(
             events.next(),
@@ -240,7 +252,7 @@ mod tests {
         let (tiles, inventory) = wall();
         let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
         let zhuangjia = Seat::from_index(3).unwrap();
-        let (round, _) = RoundState::new(bipai, zhuangjia, true).unwrap();
+        let (round, _) = RoundState::new(&BAOPAI, bipai, zhuangjia).unwrap();
         let discard = Dapai::Shouqie(tiles[0]);
         let (_, mut events) = round.dapai(discard).unwrap();
 
@@ -256,7 +268,7 @@ mod tests {
         let (tiles, inventory) = wall();
         let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
         let zhuangjia = Seat::from_index(3).unwrap();
-        let (round, _) = RoundState::new(bipai, zhuangjia, true).unwrap();
+        let (round, _) = RoundState::new(&BAOPAI, bipai, zhuangjia).unwrap();
 
         let (awaiting_draw, _) = round.dapai(Dapai::Shouqie(tiles[0])).unwrap();
         let (outcome, mut events) = awaiting_draw.zimo().unwrap();
@@ -276,7 +288,7 @@ mod tests {
     fn emits_huangpai_pingju_when_the_live_wall_is_exhausted() {
         let (tiles, inventory) = wall();
         let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
-        let (mut round, _) = RoundState::new(bipai, Seat::from_index(0).unwrap(), true).unwrap();
+        let (mut round, _) = RoundState::new(&BAOPAI, bipai, Seat::from_index(0).unwrap()).unwrap();
         for _ in 0..69 {
             let Some(Action::Dapai(discard)) = round.legal_actions().next() else {
                 panic!("expected a discard candidate");
