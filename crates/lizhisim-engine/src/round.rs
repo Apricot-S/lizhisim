@@ -148,7 +148,7 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
             i != index
                 && self.bipai.remaining() > 0
                 && self.players.as_ref()[i]
-                    .peng_candidates(kind)
+                    .peng_candidates(actor, kind)
                     .next()
                     .is_some()
         });
@@ -174,15 +174,11 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
     /// The pass and each distinct triplet available to the responding seat.
     pub fn legal_actions(&self) -> impl Iterator<Item = Action<P>> {
         let player = &self.players.as_ref()[usize::from(self.phase.responder.index())];
-        core::iter::once(Action::Pass).chain(player.peng_candidates(self.phase.kind).map(
-            |consumed| {
-                Action::Peng(Peng {
-                    from: self.phase.actor,
-                    tile: self.phase.kind,
-                    consumed,
-                })
-            },
-        ))
+        core::iter::once(Action::Pass).chain(
+            player
+                .peng_candidates(self.phase.actor, self.phase.kind)
+                .map(Action::Peng),
+        )
     }
 
     /// Declines the claim and resumes the normal draw order.

@@ -95,14 +95,14 @@ impl<'a, P: PlayerCount> Player<'a, P> {
             .chain(self.zimopai.map(Dapai::Moqie))
     }
 
-    /// Lists distinct concealed pairs that can claim the discard.
-    pub fn peng_candidates(&self, kind: TileKind) -> impl Iterator<Item = [TileKind; 2]> {
+    /// Lists the distinct triplets that can claim the given seat's discard.
+    pub fn peng_candidates(&self, from: Seat<P>, tile: TileKind) -> impl Iterator<Item = Peng<P>> {
         use TileKind::*;
-        let (ordinary, red) = match kind {
+        let (ordinary, red) = match tile {
             M0 | M5 => (M5, Some(M0)),
             P0 | P5 => (P5, Some(P0)),
             S0 | S5 => (S5, Some(S0)),
-            _ => (kind, None),
+            _ => (tile, None),
         };
         let count = self.bingpai.count(ordinary);
         let red_count = red.map_or(0, |r| self.bingpai.count(r));
@@ -116,6 +116,11 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         .into_iter()
         .flatten()
         .filter(move |_| has_room)
+        .map(move |consumed| Peng {
+            from,
+            tile,
+            consumed,
+        })
     }
 
     /// Stores a tile drawn from the wall separately from the concealed hand.
@@ -173,15 +178,13 @@ impl<'a, P: PlayerCount> Player<'a, P> {
 
     /// Forms a triplet with the selected concealed pair.
     pub fn peng(&mut self, peng: Peng<P>) -> Result<(), PlayerError> {
-        let Peng {
-            tile: kind,
-            consumed,
-            ..
-        } = peng;
-        if !self.peng_candidates(kind).any(|pair| pair == consumed) {
-            return Err(PlayerError::CannotPeng { kind });
+        if !self
+            .peng_candidates(peng.from, peng.tile)
+            .any(|candidate| candidate.consumed == peng.consumed)
+        {
+            return Err(PlayerError::CannotPeng { kind: peng.tile });
         }
-        let [a, b] = consumed;
+        let [a, b] = peng.consumed;
         self.bingpai.remove(a)?;
         self.bingpai.remove(b)?;
         self.peng
