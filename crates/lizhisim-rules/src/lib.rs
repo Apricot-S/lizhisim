@@ -14,20 +14,20 @@ use lizhisim_core::player_count::PlayerCount;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleSet<P: PlayerCount> {
     players: PhantomData<P>,
-    baopai_enabled: bool,
+    enable_baopai: bool,
 }
 
 impl<P: PlayerCount> RuleSet<P> {
     /// Creates a rule set.
-    pub const fn new(baopai_enabled: bool) -> Self {
+    pub const fn new(enable_baopai: bool) -> Self {
         Self {
             players: PhantomData,
-            baopai_enabled,
+            enable_baopai,
         }
     }
 
     /// Whether the game uses baopai.
-    pub const fn baopai_enabled(&self) -> bool {
-        self.baopai_enabled
+    pub const fn enable_baopai(&self) -> bool {
+        self.enable_baopai
     }
 }

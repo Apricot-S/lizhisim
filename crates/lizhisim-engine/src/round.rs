@@ -80,7 +80,7 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
         let mut hands = bipai.qipai()?;
         // The deal starts at the dealer, while players are indexed by fixed seat.
         hands.as_mut().rotate_right(zhuangjia_index);
-        let baopai_indicator = if rules.baopai_enabled() {
+        let baopai_indicator = if rules.enable_baopai() {
             Some(bipai.reveal_baopai_indicator()?)
         } else {
             None
