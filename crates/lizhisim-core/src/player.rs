@@ -14,6 +14,13 @@ use crate::{
 
 const HE_CAPACITY: usize = 27;
 
+/// A meld in a player's hand.
+#[non_exhaustive]
+#[derive(Debug, PartialEq, Eq)]
+pub enum Fulu<P: PlayerCount> {
+    Peng(Peng<P>),
+}
+
 /// 死牌: A discarded tile in a player's river.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Sipai<P: PlayerCount> {
@@ -50,7 +57,7 @@ pub enum PlayerError {
 pub struct Player<'a, P: PlayerCount> {
     bingpai: Bingpai<'a, P>,
     zimopai: Option<TileKind>,
-    peng: heapless::Vec<Peng<P>, 4>,
+    fulu: heapless::Vec<Fulu<P>, 4>,
     he: heapless::Vec<Sipai<P>, HE_CAPACITY>,
 }
 
@@ -60,7 +67,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         Self {
             bingpai,
             zimopai: None,
-            peng: heapless::Vec::new(),
+            fulu: heapless::Vec::new(),
             he: heapless::Vec::new(),
         }
     }
@@ -75,14 +82,14 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         self.zimopai
     }
 
+    /// The player's melds in declaration order.
+    pub fn fulu(&self) -> &[Fulu<P>] {
+        &self.fulu
+    }
+
     /// The player's discards in chronological order.
     pub fn he(&self) -> &[Sipai<P>] {
         &self.he
-    }
-
-    /// Exposed triplets in the order they were claimed.
-    pub fn triplets(&self) -> &[Peng<P>] {
-        &self.peng
     }
 
     /// Lists one hand discard per tile kind, followed by the drawn-tile discard if present.
@@ -106,7 +113,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         };
         let count = self.bingpai.count(ordinary);
         let red_count = red.map_or(0, |r| self.bingpai.count(r));
-        let has_room = !self.peng.is_full();
+        let has_room = !self.fulu.is_full();
         [
             (count >= 2).then_some([ordinary; 2]),
             red.filter(|_| count >= 1 && red_count >= 1)
@@ -187,8 +194,8 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         let [a, b] = peng.consumed;
         self.bingpai.remove(a)?;
         self.bingpai.remove(b)?;
-        self.peng
-            .push(peng)
+        self.fulu
+            .push(Fulu::Peng(peng))
             .unwrap_or_else(|_| unreachable!("checked triplet capacity"));
         Ok(())
     }

@@ -387,7 +387,10 @@ mod tests {
         assert_eq!(round.seat().index(), 2);
         assert_eq!(round.players()[2].bingpai().count(tile), 1);
         assert_eq!(round.players()[2].bingpai().count(TileKind::M0), 0);
-        assert_eq!(round.players()[2].triplets(), &[selected]);
+        assert_eq!(
+            round.players()[2].fulu(),
+            &[lizhisim_core::player::Fulu::Peng(selected)]
+        );
         assert_eq!(round.players()[0].he()[0].called_by, Some(round.seat()));
         assert_eq!(round.bipai().remaining(), remaining);
         assert!(

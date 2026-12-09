@@ -16,7 +16,7 @@ pub use lizhisim_core::{
     action::{Action, Dapai, Peng},
     bingpai::{Bingpai, BingpaiError},
     bipai::{Bipai, BipaiError, SequentialBipai},
-    player::{Player, PlayerError, Sipai},
+    player::{Fulu, Player, PlayerError, Sipai},
     player_count::{FourPlayer, PlayerCount, ThreePlayer},
     seat::Seat,
     tile::{TileCounts, TileKind},
