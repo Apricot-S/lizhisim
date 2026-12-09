@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use lizhisim_core::*;
 pub use lizhisim_core::{
-    action::{Action, Dapai},
+    action::{Action, Dapai, Peng},
     bingpai::{Bingpai, BingpaiError},
     bipai::{Bipai, BipaiError, SequentialBipai},
     player::{Player, PlayerError, Sipai},
@@ -77,7 +77,7 @@ pub struct DecisionRequest<P: PlayerCount> {
     pub context: AgentContext<P>,
     observation: Observation<P>,
     request_id: u64,
-    legal_actions: Vec<Action>,
+    legal_actions: Vec<Action<P>>,
 }
 
 impl<P: PlayerCount> DecisionRequest<P> {
@@ -85,11 +85,11 @@ impl<P: PlayerCount> DecisionRequest<P> {
         &self.observation
     }
 
-    pub fn legal_actions(&self) -> &[Action] {
+    pub fn legal_actions(&self) -> &[Action<P>] {
         &self.legal_actions
     }
 
-    pub fn reply(&self, action: Action) -> DecisionReply<P> {
+    pub fn reply(&self, action: Action<P>) -> DecisionReply<P> {
         DecisionReply {
             request_id: self.request_id,
             action,
@@ -100,7 +100,7 @@ impl<P: PlayerCount> DecisionRequest<P> {
 
 pub struct DecisionReply<P: PlayerCount> {
     pub request_id: u64,
-    pub action: Action,
+    pub action: Action<P>,
     players: PhantomData<fn() -> P>,
 }
 

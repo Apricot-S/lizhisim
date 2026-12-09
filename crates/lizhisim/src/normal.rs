@@ -111,71 +111,72 @@ pub fn run_round_4p(
     let mut opening = FourPlayer::array_from_fn(|i| {
         Some(opening_observation(&round.players()[i], opening_remaining))
     });
-    let mut decide =
-        |seat: Seat<FourPlayer>, actions: Vec<Action>, observation: Observation<FourPlayer>| {
-            let mut observation = Some(observation);
-            let mut decision = None;
-            loop {
-                if stop.is_requested() {
-                    return Err(RunError::UserStop);
-                }
-                let mut i = 0;
-                while i < pending.len() {
-                    let (starting_seat, handle, notification, round_started) = &mut pending[i];
-                    match notification.as_mut().poll(&mut cx) {
-                        Poll::Pending => i += 1,
-                        Poll::Ready(result) => {
-                            result.map_err(RunError::StartNotification)?;
-                            if !*round_started {
-                                let obs = opening[usize::from(starting_seat.index())]
-                                    .take()
-                                    .expect("one start notification per seat");
-                                *notification = registry
-                                    .get_mut(*handle)
-                                    .ok_or(RunError::ForeignAgentHandle)?
-                                    .start_round(opening_context(*starting_seat), obs);
-                                *round_started = true;
-                            } else {
-                                drop(pending.swap_remove(i));
-                            }
+    let mut decide = |seat: Seat<FourPlayer>,
+                      actions: Vec<Action<FourPlayer>>,
+                      observation: Observation<FourPlayer>| {
+        let mut observation = Some(observation);
+        let mut decision = None;
+        loop {
+            if stop.is_requested() {
+                return Err(RunError::UserStop);
+            }
+            let mut i = 0;
+            while i < pending.len() {
+                let (starting_seat, handle, notification, round_started) = &mut pending[i];
+                match notification.as_mut().poll(&mut cx) {
+                    Poll::Pending => i += 1,
+                    Poll::Ready(result) => {
+                        result.map_err(RunError::StartNotification)?;
+                        if !*round_started {
+                            let obs = opening[usize::from(starting_seat.index())]
+                                .take()
+                                .expect("one start notification per seat");
+                            *notification = registry
+                                .get_mut(*handle)
+                                .ok_or(RunError::ForeignAgentHandle)?
+                                .start_round(opening_context(*starting_seat), obs);
+                            *round_started = true;
+                        } else {
+                            drop(pending.swap_remove(i));
                         }
                     }
                 }
-
-                if decision.is_none()
-                    && !pending
-                        .iter()
-                        .any(|(starting_seat, ..)| *starting_seat == seat)
-                {
-                    let request = DecisionRequest {
-                        context: opening_context(seat),
-                        observation: observation.take().expect("one observation per request"),
-                        request_id,
-                        legal_actions: actions.clone(),
-                    };
-                    decision = Some(
-                        registry
-                            .get_mut(seats[usize::from(seat.index())])
-                            .ok_or(RunError::ForeignAgentHandle)?
-                            .decide(vec![request]),
-                    );
-                }
-                if let Some(answer) = &mut decision
-                    && let Poll::Ready(result) = answer.as_mut().poll(&mut cx)
-                {
-                    let replies = result.map_err(RunError::Decision)?;
-                    let [reply] = replies.as_slice() else {
-                        return Err(RunError::InvalidDecision);
-                    };
-                    if reply.request_id != request_id || !actions.contains(&reply.action) {
-                        return Err(RunError::InvalidDecision);
-                    }
-                    request_id += 1;
-                    return Ok(reply.action.clone());
-                }
-                thread::park_timeout(Duration::from_millis(50));
             }
-        };
+
+            if decision.is_none()
+                && !pending
+                    .iter()
+                    .any(|(starting_seat, ..)| *starting_seat == seat)
+            {
+                let request = DecisionRequest {
+                    context: opening_context(seat),
+                    observation: observation.take().expect("one observation per request"),
+                    request_id,
+                    legal_actions: actions.clone(),
+                };
+                decision = Some(
+                    registry
+                        .get_mut(seats[usize::from(seat.index())])
+                        .ok_or(RunError::ForeignAgentHandle)?
+                        .decide(vec![request]),
+                );
+            }
+            if let Some(answer) = &mut decision
+                && let Poll::Ready(result) = answer.as_mut().poll(&mut cx)
+            {
+                let replies = result.map_err(RunError::Decision)?;
+                let [reply] = replies.as_slice() else {
+                    return Err(RunError::InvalidDecision);
+                };
+                if reply.request_id != request_id || !actions.contains(&reply.action) {
+                    return Err(RunError::InvalidDecision);
+                }
+                request_id += 1;
+                return Ok(reply.action.clone());
+            }
+            thread::park_timeout(Duration::from_millis(50));
+        }
+    };
     let ended = loop {
         let seat = round.seat();
         let action = decide(
@@ -197,8 +198,8 @@ pub fn run_round_4p(
                     round_observation(response.players(), seat, response.bipai().remaining()),
                 )? {
                     Action::Pass => response.pass(),
-                    Action::Peng(consumed) => {
-                        (round, _) = response.peng(consumed)?;
+                    Action::Peng(peng) => {
+                        (round, _) = response.peng(peng)?;
                         continue;
                     }
                     _ => return Err(RunError::InvalidDecision),

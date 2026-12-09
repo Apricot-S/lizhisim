@@ -3,7 +3,7 @@
 // This file is part of https://github.com/Apricot-S/lizhisim
 
 use lizhisim_core::{
-    action::{Action, Dapai},
+    action::{Action, Dapai, Peng},
     bipai::{Bipai, BipaiError},
     player::{Player, PlayerError},
     player_count::PlayerCount,
@@ -19,6 +19,8 @@ use crate::event::Event;
 #[derive(Debug, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum RoundError {
+    #[error("the triplet claim does not match the pending discard")]
+    PengDiscardMismatch,
     #[error("the wall operation failed")]
     Bipai(#[from] BipaiError),
     #[error("the player operation failed")]
@@ -125,7 +127,7 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
     }
 
     /// The current seat's discard choices in candidate order.
-    pub fn legal_actions(&self) -> impl Iterator<Item = Action> {
+    pub fn legal_actions(&self) -> impl Iterator<Item = Action<P>> {
         let player = &self.players.as_ref()[usize::from(self.phase.seat.index())];
         player.dapai_candidates().map(Action::Dapai)
     }
@@ -170,10 +172,17 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
     }
 
     /// The pass and each distinct triplet available to the responding seat.
-    pub fn legal_actions(&self) -> impl Iterator<Item = Action> {
+    pub fn legal_actions(&self) -> impl Iterator<Item = Action<P>> {
         let player = &self.players.as_ref()[usize::from(self.phase.responder.index())];
-        core::iter::once(Action::Pass)
-            .chain(player.peng_candidates(self.phase.kind).map(Action::Peng))
+        core::iter::once(Action::Pass).chain(player.peng_candidates(self.phase.kind).map(
+            |consumed| {
+                Action::Peng(Peng {
+                    from: self.phase.actor,
+                    tile: self.phase.kind,
+                    consumed,
+                })
+            },
+        ))
     }
 
     /// Declines the claim and resumes the normal draw order.
@@ -185,7 +194,7 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
     /// Claims the discard and gives the caller a discard without drawing.
     pub fn peng(
         mut self,
-        consumed: [TileKind; 2],
+        peng: Peng<P>,
     ) -> RoundResult<RoundState<'a, 'rules, P, B, AwaitDapai<P>>, impl Iterator<Item = Event<P>>>
     {
         let AwaitResponse {
@@ -194,13 +203,14 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
             kind,
             ..
         } = self.phase;
-        self.players.as_mut()[usize::from(responder.index())].peng(kind, consumed)?;
+        if peng.from.index() != actor.index() || peng.tile != kind {
+            return Err(RoundError::PengDiscardMismatch);
+        }
+        self.players.as_mut()[usize::from(responder.index())].peng(peng)?;
         self.players.as_mut()[usize::from(actor.index())].mark_last_discard_called(responder);
         let event = Event::Peng {
             seat: responder,
-            from: actor,
-            tile: kind,
-            consumed,
+            peng,
         };
         Ok((
             self.transition(AwaitDapai { seat: responder }),
@@ -336,29 +346,56 @@ mod tests {
         for (position, source) in [0, 10, 8, 9].into_iter().zip(16..20) {
             tiles.swap(position, source);
         }
-        let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
         let dealer = Seat::from_index(0).unwrap();
-        let (round, _) = RoundState::new(&BAOPAI, bipai, dealer).unwrap();
         let tile = TileKind::M5;
-        let (DapaiOutcome::Response(response), _) = round.dapai(Dapai::Shouqie(tile)).unwrap()
-        else {
-            panic!("expected a response");
+        let after_discard = || {
+            let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
+            let (round, _) = RoundState::new(&BAOPAI, bipai, dealer).unwrap();
+            let (DapaiOutcome::Response(response), _) = round.dapai(Dapai::Shouqie(tile)).unwrap()
+            else {
+                panic!("expected a response");
+            };
+            response
         };
+        let response = after_discard();
         let remaining = response.bipai().remaining();
+        let selected = Peng {
+            from: dealer,
+            tile,
+            consumed: [tile, TileKind::M0],
+        };
+        for invalid in [
+            Peng {
+                from: response.responder(),
+                ..selected
+            },
+            Peng {
+                tile: TileKind::M0,
+                ..selected
+            },
+        ] {
+            assert!(matches!(
+                after_discard().peng(invalid),
+                Err(RoundError::PengDiscardMismatch)
+            ));
+        }
         assert!(response.legal_actions().eq([
             Action::Pass,
-            Action::Peng([tile; 2]),
-            Action::Peng([tile, TileKind::M0])
+            Action::Peng(Peng {
+                consumed: [tile; 2],
+                ..selected
+            }),
+            Action::Peng(selected)
         ]));
-        let (round, mut events) = response.peng([tile, TileKind::M0]).unwrap();
+        let (round, mut events) = response.peng(selected).unwrap();
         assert_eq!(round.seat().index(), 2);
         assert_eq!(round.players()[2].bingpai().count(tile), 1);
         assert_eq!(round.players()[2].bingpai().count(TileKind::M0), 0);
-        assert_eq!(round.players()[2].triplets(), &[[tile, tile, TileKind::M0]]);
+        assert_eq!(round.players()[2].triplets(), &[selected]);
         assert_eq!(round.players()[0].he()[0].called_by, Some(round.seat()));
         assert_eq!(round.bipai().remaining(), remaining);
         assert!(
-            matches!(events.next(), Some(Event::Peng {seat, from, tile: claimed, consumed}) if seat == round.seat() && from == dealer && claimed == tile && consumed == [tile, TileKind::M0])
+            matches!(events.next(), Some(Event::Peng {seat, peng}) if seat == round.seat() && peng == selected)
         );
     }
 

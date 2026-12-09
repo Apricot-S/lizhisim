@@ -3,7 +3,7 @@
 // This file is part of https://github.com/Apricot-S/lizhisim
 
 use lizhisim_core::{
-    action::Dapai,
+    action::{Dapai, Peng},
     player_count::PlayerCount,
     seat::Seat,
     tile::{TileCounts, TileKind},
@@ -28,10 +28,7 @@ pub enum Event<P: PlayerCount> {
     },
     Peng {
         seat: Seat<P>,
-        from: Seat<P>,
-        tile: TileKind,
-        /// The two tiles taken from the caller's concealed hand.
-        consumed: [TileKind; 2],
+        peng: Peng<P>,
     },
     HuangpaiPingju,
 }

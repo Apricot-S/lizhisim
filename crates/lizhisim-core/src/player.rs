@@ -5,7 +5,7 @@
 use thiserror::Error;
 
 use crate::{
-    action::Dapai,
+    action::{Dapai, Peng},
     bingpai::{Bingpai, BingpaiError},
     player_count::PlayerCount,
     seat::Seat,
@@ -50,7 +50,7 @@ pub enum PlayerError {
 pub struct Player<'a, P: PlayerCount> {
     bingpai: Bingpai<'a, P>,
     zimopai: Option<TileKind>,
-    peng: heapless::Vec<[TileKind; 3], 4>,
+    peng: heapless::Vec<Peng<P>, 4>,
     he: heapless::Vec<Sipai<P>, HE_CAPACITY>,
 }
 
@@ -80,8 +80,8 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         &self.he
     }
 
-    /// Exposed triplets, with the claimed discard first.
-    pub fn triplets(&self) -> &[[TileKind; 3]] {
+    /// Exposed triplets in the order they were claimed.
+    pub fn triplets(&self) -> &[Peng<P>] {
         &self.peng
     }
 
@@ -172,7 +172,12 @@ impl<'a, P: PlayerCount> Player<'a, P> {
     }
 
     /// Forms a triplet with the selected concealed pair.
-    pub fn peng(&mut self, kind: TileKind, consumed: [TileKind; 2]) -> Result<(), PlayerError> {
+    pub fn peng(&mut self, peng: Peng<P>) -> Result<(), PlayerError> {
+        let Peng {
+            tile: kind,
+            consumed,
+            ..
+        } = peng;
         if !self.peng_candidates(kind).any(|pair| pair == consumed) {
             return Err(PlayerError::CannotPeng { kind });
         }
@@ -180,8 +185,8 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         self.bingpai.remove(a)?;
         self.bingpai.remove(b)?;
         self.peng
-            .push([kind, a, b])
-            .expect("checked triplet capacity");
+            .push(peng)
+            .unwrap_or_else(|_| unreachable!("checked triplet capacity"));
         Ok(())
     }
 

@@ -10,10 +10,10 @@ use lizhisim::{
 };
 
 struct ResponseProbe {
-    response: Action,
+    response: Action<FourPlayer>,
     stop: StopHandle,
     decisions: usize,
-    next_discard: Option<(Seat<FourPlayer>, Vec<Action>)>,
+    next_discard: Option<(Seat<FourPlayer>, Vec<Action<FourPlayer>>)>,
 }
 
 impl Agent<FourPlayer> for ResponseProbe {
@@ -36,7 +36,11 @@ impl Agent<FourPlayer> for ResponseProbe {
                 assert!(
                     request
                         .legal_actions()
-                        .contains(&Action::Peng([TileKind::Z1; 2]))
+                        .contains(&Action::Peng(lizhisim::Peng {
+                            from: Seat::from_index(0).unwrap(),
+                            tile: TileKind::Z1,
+                            consumed: [TileKind::Z1; 2]
+                        }))
                 );
                 self.response.clone()
             }
@@ -53,7 +57,9 @@ impl Agent<FourPlayer> for ResponseProbe {
     }
 }
 
-fn next_discard_after(response: Action) -> (Seat<FourPlayer>, Vec<Action>, TileKind) {
+fn next_discard_after(
+    response: Action<FourPlayer>,
+) -> (Seat<FourPlayer>, Vec<Action<FourPlayer>>, TileKind) {
     let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
     let inventory = TileInventory::new(counts).unwrap();
     let mut tiles: [TileKind; 136] = std::array::from_fn(|index| TileKind::ALL[index / 4]);
@@ -99,7 +105,11 @@ fn pass_allows_the_next_seat_to_draw() {
 
 #[test]
 fn pon_gives_the_responding_seat_a_discard_without_drawing() {
-    let (seat, actions, _) = next_discard_after(Action::Peng([TileKind::Z1; 2]));
+    let (seat, actions, _) = next_discard_after(Action::Peng(lizhisim::Peng {
+        from: Seat::from_index(0).unwrap(),
+        tile: TileKind::Z1,
+        consumed: [TileKind::Z1; 2],
+    }));
 
     assert_eq!(seat.index(), 2);
     assert!(!actions.is_empty());
