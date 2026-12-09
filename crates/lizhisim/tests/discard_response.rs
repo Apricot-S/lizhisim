@@ -33,7 +33,11 @@ impl Agent<FourPlayer> for ResponseProbe {
             2 => {
                 assert_eq!(request.context.seat_index(), 2, "expected the pon response");
                 assert!(request.legal_actions().contains(&Action::Pass));
-                assert!(request.legal_actions().contains(&Action::Peng));
+                assert!(
+                    request
+                        .legal_actions()
+                        .contains(&Action::Peng([TileKind::Z1; 2]))
+                );
                 self.response.clone()
             }
             3 => {
@@ -86,7 +90,6 @@ fn next_discard_after(response: Action) -> (Seat<FourPlayer>, Vec<Action>, TileK
 }
 
 #[test]
-#[ignore = "requires the discard response window"]
 fn pass_allows_the_next_seat_to_draw() {
     let (seat, actions, next_tile) = next_discard_after(Action::Pass);
 
@@ -95,9 +98,8 @@ fn pass_allows_the_next_seat_to_draw() {
 }
 
 #[test]
-#[ignore = "requires the discard response window and pon"]
 fn pon_gives_the_responding_seat_a_discard_without_drawing() {
-    let (seat, actions, _) = next_discard_after(Action::Peng);
+    let (seat, actions, _) = next_discard_after(Action::Peng([TileKind::Z1; 2]));
 
     assert_eq!(seat.index(), 2);
     assert!(!actions.is_empty());

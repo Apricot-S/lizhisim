@@ -39,6 +39,8 @@ pub enum PlayerError {
     ZimopaiMismatch { kind: TileKind },
     #[error("the player's river is full")]
     HeFull,
+    #[error("the player cannot form a triplet with {kind:?}")]
+    CannotPeng { kind: TileKind },
     #[error(transparent)]
     Bingpai(#[from] BingpaiError),
 }
@@ -48,6 +50,7 @@ pub enum PlayerError {
 pub struct Player<'a, P: PlayerCount> {
     bingpai: Bingpai<'a, P>,
     zimopai: Option<TileKind>,
+    peng: heapless::Vec<[TileKind; 3], 4>,
     he: heapless::Vec<Sipai<P>, HE_CAPACITY>,
 }
 
@@ -57,6 +60,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         Self {
             bingpai,
             zimopai: None,
+            peng: heapless::Vec::new(),
             he: heapless::Vec::new(),
         }
     }
@@ -76,6 +80,11 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         &self.he
     }
 
+    /// Exposed triplets, with the claimed discard first.
+    pub fn triplets(&self) -> &[[TileKind; 3]] {
+        &self.peng
+    }
+
     /// Lists one hand discard per tile kind, followed by the drawn-tile discard if present.
     /// The caller determines whether the player may discard.
     pub fn dapai_candidates(&self) -> impl Iterator<Item = Dapai> {
@@ -84,6 +93,29 @@ impl<'a, P: PlayerCount> Player<'a, P> {
             .filter(move |&kind| self.bingpai.count(kind) > 0)
             .map(Dapai::Shouqie)
             .chain(self.zimopai.map(Dapai::Moqie))
+    }
+
+    /// Lists distinct concealed pairs that can claim the discard.
+    pub fn peng_candidates(&self, kind: TileKind) -> impl Iterator<Item = [TileKind; 2]> {
+        use TileKind::*;
+        let (ordinary, red) = match kind {
+            M0 | M5 => (M5, Some(M0)),
+            P0 | P5 => (P5, Some(P0)),
+            S0 | S5 => (S5, Some(S0)),
+            _ => (kind, None),
+        };
+        let count = self.bingpai.count(ordinary);
+        let red_count = red.map_or(0, |r| self.bingpai.count(r));
+        let has_room = !self.peng.is_full();
+        [
+            (count >= 2).then_some([ordinary; 2]),
+            red.filter(|_| count >= 1 && red_count >= 1)
+                .map(|r| [ordinary, r]),
+            red.filter(|_| red_count >= 2).map(|r| [r; 2]),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(move |_| has_room)
     }
 
     /// Stores a tile drawn from the wall separately from the concealed hand.
@@ -137,6 +169,28 @@ impl<'a, P: PlayerCount> Player<'a, P> {
 
         self.zimopai = None;
         Ok(())
+    }
+
+    /// Forms a triplet with the selected concealed pair.
+    pub fn peng(&mut self, kind: TileKind, consumed: [TileKind; 2]) -> Result<(), PlayerError> {
+        if !self.peng_candidates(kind).any(|pair| pair == consumed) {
+            return Err(PlayerError::CannotPeng { kind });
+        }
+        let [a, b] = consumed;
+        self.bingpai.remove(a)?;
+        self.bingpai.remove(b)?;
+        self.peng
+            .push([kind, a, b])
+            .expect("checked triplet capacity");
+        Ok(())
+    }
+
+    /// Records the caller of the most recent discard.
+    pub fn mark_last_discard_called(&mut self, seat: Seat<P>) {
+        self.he
+            .last_mut()
+            .expect("a claim follows a discard")
+            .called_by = Some(seat);
     }
 }
 

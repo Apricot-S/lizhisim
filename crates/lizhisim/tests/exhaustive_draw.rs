@@ -36,8 +36,8 @@ impl Agent<FourPlayer> for DiscardOnlyAgent {
                 let discard = request
                     .legal_actions()
                     .iter()
-                    .find(|action| matches!(action, Action::Dapai(_)))
-                    .expect("the active player must have a legal discard");
+                    .find(|action| matches!(action, Action::Dapai(_) | Action::Pass))
+                    .expect("expected a discard or a pass");
                 request.reply(discard.clone())
             })
             .collect();

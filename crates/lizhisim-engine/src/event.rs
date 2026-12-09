@@ -26,5 +26,12 @@ pub enum Event<P: PlayerCount> {
         seat: Seat<P>,
         dapai: Dapai,
     },
+    Peng {
+        seat: Seat<P>,
+        from: Seat<P>,
+        tile: TileKind,
+        /// The two tiles taken from the caller's concealed hand.
+        consumed: [TileKind; 2],
+    },
     HuangpaiPingju,
 }

@@ -8,6 +8,7 @@ use lizhisim_core::{
     player::{Player, PlayerError},
     player_count::PlayerCount,
     seat::Seat,
+    tile::TileKind,
 };
 use lizhisim_rules::RuleSet;
 use thiserror::Error;
@@ -30,6 +31,20 @@ pub type RoundResult<State, Events> = Result<(State, Events), RoundError>;
 /// The round is waiting for the current seat to discard.
 pub struct AwaitDapai<P: PlayerCount> {
     seat: Seat<P>,
+}
+
+/// A seat can claim the most recent discard.
+pub struct AwaitResponse<P: PlayerCount> {
+    actor: Seat<P>,
+    responder: Seat<P>,
+    kind: TileKind,
+    next: Seat<P>,
+}
+
+/// The next phase after a discard.
+pub enum DapaiOutcome<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> {
+    Response(RoundState<'a, 'rules, P, B, AwaitResponse<P>>),
+    Draw(RoundState<'a, 'rules, P, B, AwaitZimo<P>>),
 }
 
 /// The round is ready for the next seat to draw.
@@ -115,19 +130,82 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
         player.dapai_candidates().map(Action::Dapai)
     }
 
-    /// Applies the current seat's discard and advances to the next seat.
+    /// Applies the current seat's discard and checks for a response before the next draw.
     pub fn dapai(
         mut self,
         dapai: Dapai,
-    ) -> RoundResult<RoundState<'a, 'rules, P, B, AwaitZimo<P>>, impl Iterator<Item = Event<P>>>
-    {
+    ) -> RoundResult<DapaiOutcome<'a, 'rules, P, B>, impl Iterator<Item = Event<P>>> {
         let actor = self.phase.seat;
         let index = usize::from(actor.index());
         self.players.as_mut()[index].dapai(dapai)?;
         let next = (index + 1) % P::COUNT;
         let seat = Seat::from_index(next as u8).expect("the next seat must be in range");
         let event = Event::Dapai { seat: actor, dapai };
-        Ok((self.transition(AwaitZimo { seat }), [event].into_iter()))
+        let (Dapai::Moqie(kind) | Dapai::Shouqie(kind)) = dapai;
+        let responder = (0..P::COUNT).find(|&i| {
+            i != index
+                && self.bipai.remaining() > 0
+                && self.players.as_ref()[i]
+                    .peng_candidates(kind)
+                    .next()
+                    .is_some()
+        });
+        let outcome = match responder {
+            Some(i) => DapaiOutcome::Response(self.transition(AwaitResponse {
+                actor,
+                kind,
+                next: seat,
+                responder: Seat::from_index(i as u8).expect("valid player index"),
+            })),
+            None => DapaiOutcome::Draw(self.transition(AwaitZimo { seat })),
+        };
+        Ok((outcome, [event].into_iter()))
+    }
+}
+
+impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, AwaitResponse<P>> {
+    /// The seat eligible to claim the discard.
+    pub fn responder(&self) -> Seat<P> {
+        self.phase.responder
+    }
+
+    /// The pass and each distinct triplet available to the responding seat.
+    pub fn legal_actions(&self) -> impl Iterator<Item = Action> {
+        let player = &self.players.as_ref()[usize::from(self.phase.responder.index())];
+        core::iter::once(Action::Pass)
+            .chain(player.peng_candidates(self.phase.kind).map(Action::Peng))
+    }
+
+    /// Declines the claim and resumes the normal draw order.
+    pub fn pass(self) -> RoundState<'a, 'rules, P, B, AwaitZimo<P>> {
+        let seat = self.phase.next;
+        self.transition(AwaitZimo { seat })
+    }
+
+    /// Claims the discard and gives the caller a discard without drawing.
+    pub fn peng(
+        mut self,
+        consumed: [TileKind; 2],
+    ) -> RoundResult<RoundState<'a, 'rules, P, B, AwaitDapai<P>>, impl Iterator<Item = Event<P>>>
+    {
+        let AwaitResponse {
+            actor,
+            responder,
+            kind,
+            ..
+        } = self.phase;
+        self.players.as_mut()[usize::from(responder.index())].peng(kind, consumed)?;
+        self.players.as_mut()[usize::from(actor.index())].mark_last_discard_called(responder);
+        let event = Event::Peng {
+            seat: responder,
+            from: actor,
+            tile: kind,
+            consumed,
+        };
+        Ok((
+            self.transition(AwaitDapai { seat: responder }),
+            [event].into_iter(),
+        ))
     }
 }
 
@@ -248,6 +326,43 @@ mod tests {
     }
 
     #[test]
+    fn peng_moves_two_tiles_and_marks_the_claimed_discard() {
+        let (mut tiles, _) = wall();
+        let mut counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
+        counts[TileKind::M5.index()] = 3;
+        counts[TileKind::M0.index()] = 1;
+        let inventory = TileInventory::new(counts).unwrap();
+        tiles[19] = TileKind::M0;
+        for (position, source) in [0, 10, 8, 9].into_iter().zip(16..20) {
+            tiles.swap(position, source);
+        }
+        let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
+        let dealer = Seat::from_index(0).unwrap();
+        let (round, _) = RoundState::new(&BAOPAI, bipai, dealer).unwrap();
+        let tile = TileKind::M5;
+        let (DapaiOutcome::Response(response), _) = round.dapai(Dapai::Shouqie(tile)).unwrap()
+        else {
+            panic!("expected a response");
+        };
+        let remaining = response.bipai().remaining();
+        assert!(response.legal_actions().eq([
+            Action::Pass,
+            Action::Peng([tile; 2]),
+            Action::Peng([tile, TileKind::M0])
+        ]));
+        let (round, mut events) = response.peng([tile, TileKind::M0]).unwrap();
+        assert_eq!(round.seat().index(), 2);
+        assert_eq!(round.players()[2].bingpai().count(tile), 1);
+        assert_eq!(round.players()[2].bingpai().count(TileKind::M0), 0);
+        assert_eq!(round.players()[2].triplets(), &[[tile, tile, TileKind::M0]]);
+        assert_eq!(round.players()[0].he()[0].called_by, Some(round.seat()));
+        assert_eq!(round.bipai().remaining(), remaining);
+        assert!(
+            matches!(events.next(), Some(Event::Peng {seat, from, tile: claimed, consumed}) if seat == round.seat() && from == dealer && claimed == tile && consumed == [tile, TileKind::M0])
+        );
+    }
+
+    #[test]
     fn emits_the_applied_discard_with_its_seat() {
         let (tiles, inventory) = wall();
         let bipai = SequentialBipai::new(&tiles, &inventory).unwrap();
@@ -271,7 +386,12 @@ mod tests {
         let (round, _) = RoundState::new(&BAOPAI, bipai, zhuangjia).unwrap();
 
         let (awaiting_draw, _) = round.dapai(Dapai::Shouqie(tiles[0])).unwrap();
-        let (outcome, mut events) = awaiting_draw.zimo().unwrap();
+        let (outcome, mut events) = match awaiting_draw {
+            DapaiOutcome::Draw(draw) => draw,
+            DapaiOutcome::Response(response) => response.pass(),
+        }
+        .zimo()
+        .unwrap();
         let ZimoOutcome::Drew(next_turn) = outcome else {
             panic!("the next seat should draw from the live wall");
         };
@@ -294,7 +414,12 @@ mod tests {
                 panic!("expected a discard candidate");
             };
             let (awaiting_draw, _) = round.dapai(discard).unwrap();
-            let (outcome, _) = awaiting_draw.zimo().unwrap();
+            let (outcome, _) = match awaiting_draw {
+                DapaiOutcome::Draw(draw) => draw,
+                DapaiOutcome::Response(response) => response.pass(),
+            }
+            .zimo()
+            .unwrap();
             let ZimoOutcome::Drew(next) = outcome else {
                 panic!("the live wall should still have tiles");
             };
@@ -305,7 +430,12 @@ mod tests {
             panic!("expected a final discard candidate");
         };
         let (awaiting_draw, _) = round.dapai(discard).unwrap();
-        let (outcome, mut events) = awaiting_draw.zimo().unwrap();
+        let (outcome, mut events) = match awaiting_draw {
+            DapaiOutcome::Draw(draw) => draw,
+            DapaiOutcome::Response(response) => response.pass(),
+        }
+        .zimo()
+        .unwrap();
 
         assert!(matches!(outcome, ZimoOutcome::Ended(_)));
         assert!(matches!(events.next(), Some(Event::HuangpaiPingju)));

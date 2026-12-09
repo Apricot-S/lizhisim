@@ -10,7 +10,7 @@ use crate::tile::TileKind;
 pub enum Action {
     Dapai(Dapai),
     /// Claims the discard to form a triplet.
-    Peng,
+    Peng([TileKind; 2]),
     /// Declines to respond to a discard.
     Pass,
 }
