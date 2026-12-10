@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // This file is part of https://github.com/Apricot-S/lizhisim
 
+use std::collections::BTreeSet;
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 use std::time::Duration;
@@ -83,4 +84,68 @@ fn next_decision_observes_the_selected_tile_in_the_dealers_river() {
     let (expected, actual) = observation.expect("no decision observed after the first discard");
     assert_eq!(actual, Some(expected));
     assert!(outcome.is_ok() || outcome.unwrap_err().is_user_stop());
+}
+
+struct OpeningProbe(Sender<DecisionBatch<FourPlayer>>);
+
+impl Agent<FourPlayer> for OpeningProbe {
+    fn decide(
+        &mut self,
+        batch: DecisionBatch<FourPlayer>,
+    ) -> AgentFuture<DecisionReplies<FourPlayer>> {
+        self.0.send(batch).unwrap();
+        Box::pin(std::future::pending())
+    }
+}
+
+#[test]
+fn opening_discards_match_the_dealers_dealt_hand() {
+    let (sender, receiver) = channel();
+    let stop = StopHandle::new();
+    let runner_stop = stop.clone();
+    let run = thread::spawn(move || {
+        let mut agent = OpeningProbe(sender);
+        let mut registry = AgentRegistry::new();
+        let handle = registry.register(&mut agent);
+        run_normal_4p(
+            Settings::new(),
+            &mut registry,
+            Agents4::Independent([handle; 4]),
+            &mut DiscardRecordSink,
+            runner_stop,
+        )
+    });
+
+    let first = receiver.recv_timeout(Duration::from_secs(5));
+    stop.request();
+    let outcome = run.join().expect("run panicked");
+    assert!(outcome.is_ok() || outcome.unwrap_err().is_user_stop());
+
+    let batch = first.expect("no opening decision");
+    let [request] = batch.as_slice() else {
+        panic!("expected only the dealer's opening request");
+    };
+    assert_eq!(request.context.seat_index(), 0);
+    let observation = request.observation();
+    assert_eq!(observation.hand().len(), 14);
+    for index in 0..4 {
+        assert!(
+            observation
+                .river(Seat::from_index(index).unwrap())
+                .is_empty()
+        );
+    }
+
+    let expected: BTreeSet<_> = observation.hand().iter().copied().collect();
+    let mut offered = BTreeSet::new();
+    for action in request.legal_actions() {
+        match action {
+            Action::Dapai(Dapai::Shouqie(tile)) => {
+                assert!(offered.insert(*tile), "duplicate opening discard: {tile:?}");
+            }
+            Action::Dapai(Dapai::Moqie(tile)) => panic!("draw discard before first draw: {tile:?}"),
+            _ => {}
+        }
+    }
+    assert_eq!(offered, expected);
 }
