@@ -51,6 +51,7 @@ impl<P: PlayerCount> AgentContext<P> {
 /// A snapshot of the information visible to one seat at delivery.
 pub struct Observation<P: PlayerCount> {
     remaining: usize,
+    baopai_indicators: Vec<TileKind>,
     hand: Vec<TileKind>,
     rivers: [Vec<TileKind>; 4],
     players: PhantomData<fn() -> P>,
@@ -60,6 +61,11 @@ impl<P: PlayerCount> Observation<P> {
     /// The number of tiles remaining in the live wall at this observation.
     pub fn remaining(&self) -> usize {
         self.remaining
+    }
+
+    /// Publicly revealed baopai indicators in reveal order.
+    pub fn baopai_indicators(&self) -> &[TileKind] {
+        &self.baopai_indicators
     }
 
     pub fn river(&self, seat: Seat<P>) -> &[TileKind] {

@@ -87,7 +87,6 @@ pub fn run_round_4p(
         return Err(RunError::ForeignAgentHandle);
     }
     let (mut round, _) = RoundState::new(rules, bipai, zhuangjia)?;
-    let opening_remaining = round.bipai().remaining();
     let mut pending = Vec::with_capacity(4);
     for (position, handle) in seats.into_iter().enumerate() {
         let seat = Seat::from_index(position as u8).expect("the seat must be in range");
@@ -109,7 +108,7 @@ pub fn run_round_4p(
     let mut cx = Context::from_waker(&waker);
     let mut request_id = 0;
     let mut opening = FourPlayer::array_from_fn(|i| {
-        Some(opening_observation(&round.players()[i], opening_remaining))
+        Some(opening_observation(&round.players()[i], round.bipai()))
     });
     let mut decide = |seat: Seat<FourPlayer>,
                       actions: Vec<Action<FourPlayer>>,
@@ -182,7 +181,7 @@ pub fn run_round_4p(
         let action = decide(
             seat,
             round.legal_actions().collect(),
-            round_observation(round.players(), seat, round.bipai().remaining()),
+            round_observation(round.players(), seat, round.bipai()),
         )?;
         let Action::Dapai(dapai) = action else {
             return Err(RunError::InvalidDecision);
@@ -195,7 +194,7 @@ pub fn run_round_4p(
                 match decide(
                     seat,
                     response.legal_actions().collect(),
-                    round_observation(response.players(), seat, response.bipai().remaining()),
+                    round_observation(response.players(), seat, response.bipai()),
                 )? {
                     Action::Pass => response.pass(),
                     Action::Peng(peng) => {
@@ -225,7 +224,7 @@ pub fn run_round_4p(
                 .ok_or(RunError::ForeignAgentHandle)?
                 .end_round(
                     opening_context(seat),
-                    round_observation(ended.players(), seat, ended.bipai().remaining()),
+                    round_observation(ended.players(), seat, ended.bipai()),
                 ),
         );
     }
@@ -257,9 +256,9 @@ fn opening_context<P: PlayerCount>(seat: Seat<P>) -> AgentContext<P> {
 fn round_observation(
     players: &[Player<'_, FourPlayer>; 4],
     seat: Seat<FourPlayer>,
-    remaining: usize,
+    bipai: &SequentialBipai<'_, FourPlayer>,
 ) -> Observation<FourPlayer> {
-    let mut observation = opening_observation(&players[usize::from(seat.index())], remaining);
+    let mut observation = opening_observation(&players[usize::from(seat.index())], bipai);
     observation.rivers = FourPlayer::array_from_fn(|index| {
         players[index].he().iter().map(|sipai| sipai.kind).collect()
     });
@@ -268,11 +267,12 @@ fn round_observation(
 
 fn opening_observation(
     player: &Player<'_, FourPlayer>,
-    remaining: usize,
+    bipai: &SequentialBipai<'_, FourPlayer>,
 ) -> Observation<FourPlayer> {
     let zimopai = player.zimopai();
     Observation {
-        remaining,
+        remaining: bipai.remaining(),
+        baopai_indicators: bipai.baopai_indicators().to_vec(),
         hand: TileKind::ALL
             .into_iter()
             .flat_map(|kind| {
