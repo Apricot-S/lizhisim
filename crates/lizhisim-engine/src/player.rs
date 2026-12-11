@@ -56,6 +56,12 @@ fn forbidden_tiles(
     }
 }
 
+/// A sequence has at most one five, so the pair has at most one red variant.
+fn chi_color_variants(pair: [TileKind; 2]) -> impl Iterator<Item = [TileKind; 2]> {
+    let red = pair.map(TileKind::to_hong_baopai);
+    core::iter::once(pair).chain((red != pair).then_some(red))
+}
+
 fn chi_forbidden<P: PlayerCount>(shiti: Shiti, chi: Chi<P>) -> heapless::Vec<TileKind, 2> {
     let tile = chi.tile.to_base_kind();
     let [low, high] = chi.consumed.map(TileKind::to_base_kind);
@@ -126,40 +132,22 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
 
     /// Lists sequences that leave at least one legal discard after consuming the pair.
     pub fn chi_candidates(&self, from: Seat<P>, tile: TileKind) -> impl Iterator<Item = Chi<P>> {
-        let mut candidates = heapless::Vec::<_, 5>::new();
         if P::COUNT == ThreePlayer::COUNT || self.fulu.is_full() {
-            return candidates.into_iter();
+            return None.into_iter().flatten();
         }
-        for [a, b] in [[-2, -1], [-1, 1], [1, 2]] {
-            let (Some(low), Some(high)) = (offset_tile(tile, a), offset_tile(tile, b)) else {
-                continue;
-            };
-            let variants = |kind: TileKind| {
-                let red = kind.to_hong_baopai();
-                core::iter::once(kind)
-                    .chain((red != kind).then_some(red))
-                    .filter(|&k| self.bingpai.count(k) > 0)
-            };
-            for first in variants(low) {
-                for second in variants(high) {
-                    let chi = Chi {
-                        from,
-                        tile,
-                        consumed: [first, second],
-                    };
-                    let forbidden = chi_forbidden(self.rules.shiti(), chi);
-                    if TileKind::ALL.into_iter().any(|k| {
-                        self.bingpai.count(k) > u8::from(chi.consumed.contains(&k))
-                            && !forbidden.contains(&k.to_base_kind())
-                    }) {
-                        candidates
-                            .push(chi)
-                            .unwrap_or_else(|_| unreachable!("at most six chi candidates"));
-                    }
-                }
-            }
-        }
-        candidates.into_iter()
+
+        let candidates = [[-2, -1], [-1, 1], [1, 2]]
+            .into_iter()
+            .filter_map(move |[a, b]| Some([offset_tile(tile, a)?, offset_tile(tile, b)?]))
+            .flat_map(chi_color_variants)
+            .filter(move |pair| pair.iter().all(|&kind| self.bingpai.count(kind) > 0))
+            .map(move |consumed| Chi {
+                from,
+                tile,
+                consumed,
+            })
+            .filter(move |&chi| self.has_discard_after_chi(chi));
+        Some(candidates).into_iter().flatten()
     }
 
     /// Lists the distinct triplets that can claim the given seat's discard.
@@ -288,6 +276,14 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
     /// Records the caller of the most recent discard.
     pub fn mark_last_discard_called(&mut self, seat: Seat<P>) {
         self.he.mark_last_discard_called(seat);
+    }
+
+    fn has_discard_after_chi(&self, chi: Chi<P>) -> bool {
+        let forbidden = chi_forbidden(self.rules.shiti(), chi);
+        TileKind::ALL.into_iter().any(|kind| {
+            self.bingpai.count(kind) > u8::from(chi.consumed.contains(&kind))
+                && !forbidden.contains(&kind.to_base_kind())
+        })
     }
 
     fn check_shiti(&self, discard: Dapai) -> Result<(), PlayerError> {
