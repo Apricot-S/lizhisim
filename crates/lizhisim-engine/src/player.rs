@@ -152,32 +152,29 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
 
     /// Lists the distinct triplets that can claim the given seat's discard.
     pub fn peng_candidates(&self, from: Seat<P>, tile: TileKind) -> impl Iterator<Item = Peng<P>> {
-        use TileKind::*;
         if self.fulu.is_full() {
             return [None; 3].into_iter().flatten();
         }
 
-        let (ordinary, red) = match tile {
-            M0 | M5 => (M5, Some(M0)),
-            P0 | P5 => (P5, Some(P0)),
-            S0 | S5 => (S5, Some(S0)),
-            _ => (tile, None),
+        let ordinary = tile.to_base_kind();
+        let red = ordinary.to_hong_baopai();
+        let ordinary_count = self.bingpai.count(ordinary);
+        let red_count = if red == ordinary {
+            0
+        } else {
+            self.bingpai.count(red)
         };
-        let count = self.bingpai.count(ordinary);
-        let red_count = red.map_or(0, |r| self.bingpai.count(r));
+        let peng = |consumed| Peng {
+            from,
+            tile,
+            consumed,
+        };
+
         [
-            (count >= 2).then_some([ordinary; 2]),
-            red.filter(|_| count >= 1 && red_count >= 1)
-                .map(|r| [ordinary, r]),
-            red.filter(|_| red_count >= 2).map(|r| [r; 2]),
+            (ordinary_count >= 2).then(|| peng([ordinary; 2])),
+            (ordinary_count >= 1 && red_count >= 1).then(|| peng([ordinary, red])),
+            (red_count >= 2).then(|| peng([red; 2])),
         ]
-        .map(|pair| {
-            pair.map(|consumed| Peng {
-                from,
-                tile,
-                consumed,
-            })
-        })
         .into_iter()
         .flatten()
     }
