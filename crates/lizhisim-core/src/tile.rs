@@ -24,6 +24,15 @@ pub enum TileKind {
     M0, P0, S0,
 }
 
+/// Groups tiles into characters, circles, bamboo, and honors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TileSuit {
+    Wanzi,
+    Tongzi,
+    Suozi,
+    Zipai,
+}
+
 impl TileKind {
     #[rustfmt::skip]
     pub const ALL: [Self; 37] = [
@@ -55,6 +64,17 @@ impl TileKind {
         self as usize
     }
 
+    /// Returns the suit, treating red and ordinary fives alike.
+    pub const fn suit(self) -> TileSuit {
+        use TileKind::*;
+        match self {
+            M1 | M2 | M3 | M4 | M5 | M6 | M7 | M8 | M9 | M0 => TileSuit::Wanzi,
+            P1 | P2 | P3 | P4 | P5 | P6 | P7 | P8 | P9 | P0 => TileSuit::Tongzi,
+            S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 | S9 | S0 => TileSuit::Suozi,
+            Z1 | Z2 | Z3 | Z4 | Z5 | Z6 | Z7 => TileSuit::Zipai,
+        }
+    }
+
     /// Whether this is a suited tile, including a red five.
     pub const fn is_shupai(self) -> bool {
         !self.is_zipai()
@@ -62,10 +82,7 @@ impl TileKind {
 
     /// Whether this is a honor tile.
     pub const fn is_zipai(self) -> bool {
-        matches!(
-            self,
-            Self::Z1 | Self::Z2 | Self::Z3 | Self::Z4 | Self::Z5 | Self::Z6 | Self::Z7
-        )
+        matches!(self.suit(), TileSuit::Zipai)
     }
 
     pub const fn is_hong_baopai(self) -> bool {
@@ -114,6 +131,22 @@ mod tests {
             TileKind::Z5, TileKind::Z6, TileKind::Z7,
             TileKind::M0, TileKind::P0, TileKind::S0,
         ]);
+    }
+
+    #[test]
+    fn suit_groups_all_tiles_including_red_fives() {
+        use TileKind::*;
+        let groups: [(TileSuit, &[TileKind]); 4] = [
+            (TileSuit::Wanzi, &[M1, M2, M3, M4, M5, M6, M7, M8, M9, M0]),
+            (TileSuit::Tongzi, &[P1, P2, P3, P4, P5, P6, P7, P8, P9, P0]),
+            (TileSuit::Suozi, &[S1, S2, S3, S4, S5, S6, S7, S8, S9, S0]),
+            (TileSuit::Zipai, &[Z1, Z2, Z3, Z4, Z5, Z6, Z7]),
+        ];
+        for (suit, tiles) in groups {
+            for tile in tiles {
+                assert_eq!(tile.suit(), suit, "{tile:?}");
+            }
+        }
     }
 
     #[test]

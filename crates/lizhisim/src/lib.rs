@@ -20,7 +20,7 @@ pub use lizhisim_core::{
     he::Sipai,
     player_count::{FourPlayer, PlayerCount, ThreePlayer},
     seat::Seat,
-    tile::{TileCounts, TileKind},
+    tile::{TileCounts, TileKind, TileSuit},
     tile_inventory::{TileInventory, TileInventoryError},
 };
 pub use lizhisim_engine::{

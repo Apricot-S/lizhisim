@@ -36,7 +36,8 @@ pub enum PlayerError {
 fn offset_tile(tile: TileKind, offset: isize) -> Option<TileKind> {
     let index = tile.to_base_kind().index();
     let target = index.checked_add_signed(offset)?;
-    (tile.is_shupai() && target / 9 == index / 9).then(|| TileKind::ALL[target])
+    let candidate = *TileKind::BASE_KINDS.get(target)?;
+    (tile.is_shupai() && candidate.suit() == tile.suit()).then_some(candidate)
 }
 
 fn forbidden_tiles(shiti: Shiti, tile: TileKind, suji: Option<TileKind>) -> [Option<TileKind>; 2] {
