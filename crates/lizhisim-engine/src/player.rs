@@ -10,7 +10,7 @@ use lizhisim_core::{
     bingpai::{Bingpai, BingpaiError},
     fulu::Fulu,
     he::{He, Sipai},
-    player_count::{FourPlayer, PlayerCount},
+    player_count::{PlayerCount, ThreePlayer},
     seat::Seat,
     tile::TileKind,
 };
@@ -127,7 +127,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
     /// Lists sequences that leave at least one legal discard after consuming the pair.
     pub fn chi_candidates(&self, from: Seat<P>, tile: TileKind) -> impl Iterator<Item = Chi<P>> {
         let mut candidates = heapless::Vec::<_, 5>::new();
-        if P::COUNT != FourPlayer::COUNT || self.fulu.is_full() {
+        if P::COUNT == ThreePlayer::COUNT || self.fulu.is_full() {
             return candidates.into_iter();
         }
         for [a, b] in [[-2, -1], [-1, 1], [1, 2]] {
