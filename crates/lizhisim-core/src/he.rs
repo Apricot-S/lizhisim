@@ -29,14 +29,20 @@ pub struct He<P: PlayerCount> {
     discards: heapless::Vec<Sipai<P>, HE_CAPACITY>,
 }
 
+impl<P: PlayerCount> Default for He<P> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<P: PlayerCount> He<P> {
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             discards: heapless::Vec::new(),
         }
     }
 
-    pub(crate) fn is_full(&self) -> bool {
+    pub fn is_full(&self) -> bool {
         self.discards.is_full()
     }
 

@@ -5,7 +5,6 @@
 use lizhisim_core::{
     action::{Action, Dapai, Peng},
     bipai::{Bipai, BipaiError},
-    player::{Player, PlayerError},
     player_count::PlayerCount,
     seat::Seat,
     tile::TileKind,
@@ -14,6 +13,7 @@ use lizhisim_rules::RuleSet;
 use thiserror::Error;
 
 use crate::event::Event;
+use crate::player::{Player, PlayerError};
 
 /// An operation failed while starting or advancing a round.
 #[derive(Debug, PartialEq, Eq, Error)]
@@ -389,7 +389,7 @@ mod tests {
         assert_eq!(round.players()[2].bingpai().count(TileKind::M0), 0);
         assert_eq!(
             round.players()[2].fulu(),
-            &[lizhisim_core::player::Fulu::Peng(selected)]
+            &[lizhisim_core::fulu::Fulu::Peng(selected)]
         );
         assert_eq!(round.players()[0].he()[0].called_by, Some(round.seat()));
         assert_eq!(round.bipai().remaining(), remaining);

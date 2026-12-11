@@ -16,14 +16,19 @@ pub use lizhisim_core::{
     action::{Action, Dapai, Peng},
     bingpai::{Bingpai, BingpaiError},
     bipai::{Bipai, BipaiError, SequentialBipai},
+    fulu::Fulu,
     he::Sipai,
-    player::{Fulu, Player, PlayerError},
     player_count::{FourPlayer, PlayerCount, ThreePlayer},
     seat::Seat,
     tile::{TileCounts, TileKind},
     tile_inventory::{TileInventory, TileInventoryError},
 };
-pub use lizhisim_engine::{event, round, round::RoundError};
+pub use lizhisim_engine::{
+    event,
+    player::{self, Player, PlayerError},
+    round,
+    round::RoundError,
+};
 pub use lizhisim_rules as rules;
 
 pub use crate::normal::{run_normal_4p, run_round_4p};

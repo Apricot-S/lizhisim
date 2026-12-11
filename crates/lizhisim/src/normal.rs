@@ -12,12 +12,12 @@ use std::time::Duration;
 use lizhisim_core::{
     action::Action,
     bipai::{Bipai, SequentialBipai},
-    player::Player,
     player_count::{FourPlayer, PlayerCount},
     seat::Seat,
     tile::TileKind,
     tile_inventory::TileInventory,
 };
+use lizhisim_engine::player::Player;
 use lizhisim_engine::round::{DapaiOutcome, RoundState, ZimoOutcome};
 use lizhisim_rules::RuleSet;
 

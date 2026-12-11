@@ -12,6 +12,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+heapless.workspace = true
 thiserror.workspace = true
 
 lizhisim-core.workspace = true

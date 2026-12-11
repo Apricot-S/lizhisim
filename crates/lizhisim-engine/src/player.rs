@@ -4,21 +4,15 @@
 
 use thiserror::Error;
 
-use crate::{
+use lizhisim_core::{
     action::{Dapai, Peng},
     bingpai::{Bingpai, BingpaiError},
+    fulu::Fulu,
     he::{He, Sipai},
     player_count::PlayerCount,
     seat::Seat,
     tile::TileKind,
 };
-
-/// A meld in a player's hand.
-#[non_exhaustive]
-#[derive(Debug, PartialEq, Eq)]
-pub enum Fulu<P: PlayerCount> {
-    Peng(Peng<P>),
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[non_exhaustive]
@@ -196,7 +190,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{player_count::FourPlayer, tile_inventory::TileInventory};
+    use lizhisim_core::{player_count::FourPlayer, tile_inventory::TileInventory};
 
     fn inventory() -> TileInventory<FourPlayer> {
         TileInventory::new(TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 }))

@@ -5,4 +5,5 @@
 #![no_std]
 
 pub mod event;
+pub mod player;
 pub mod round;
