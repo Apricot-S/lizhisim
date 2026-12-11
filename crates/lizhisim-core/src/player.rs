@@ -7,35 +7,17 @@ use thiserror::Error;
 use crate::{
     action::{Dapai, Peng},
     bingpai::{Bingpai, BingpaiError},
+    he::{He, Sipai},
     player_count::PlayerCount,
     seat::Seat,
     tile::TileKind,
 };
-
-const HE_CAPACITY: usize = 27;
 
 /// A meld in a player's hand.
 #[non_exhaustive]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Fulu<P: PlayerCount> {
     Peng(Peng<P>),
-}
-
-/// 死牌: A discarded tile in a player's river.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Sipai<P: PlayerCount> {
-    pub kind: TileKind,
-    pub is_moqie: bool,
-    /// The seat that called this discard, if any.
-    pub called_by: Option<Seat<P>>,
-}
-
-impl<P: PlayerCount> Copy for Sipai<P> {}
-
-impl<P: PlayerCount> Clone for Sipai<P> {
-    fn clone(&self) -> Self {
-        *self
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -59,7 +41,7 @@ pub struct Player<'a, P: PlayerCount> {
     bingpai: Bingpai<'a, P>,
     zimopai: Option<TileKind>,
     fulu: heapless::Vec<Fulu<P>, 4>,
-    he: heapless::Vec<Sipai<P>, HE_CAPACITY>,
+    he: He<P>,
 }
 
 impl<'a, P: PlayerCount> Player<'a, P> {
@@ -69,7 +51,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
             bingpai,
             zimopai: None,
             fulu: heapless::Vec::new(),
-            he: heapless::Vec::new(),
+            he: He::new(),
         }
     }
 
@@ -90,7 +72,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
 
     /// The player's discards in chronological order.
     pub fn he(&self) -> &[Sipai<P>] {
-        &self.he
+        self.he.as_slice()
     }
 
     /// Lists one hand discard per tile kind, followed by the drawn-tile discard if present.
@@ -207,10 +189,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
 
     /// Records the caller of the most recent discard.
     pub fn mark_last_discard_called(&mut self, seat: Seat<P>) {
-        self.he
-            .last_mut()
-            .expect("a claim follows a discard")
-            .called_by = Some(seat);
+        self.he.mark_last_discard_called(seat);
     }
 }
 
