@@ -9,6 +9,7 @@ use crate::{player_count::PlayerCount, seat::Seat, tile::TileKind};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action<P: PlayerCount> {
     Dapai(Dapai),
+    Chi(Chi<P>),
     /// Claims the discard to form a triplet.
     Peng(Peng<P>),
     /// Declines to respond to a discard.
@@ -20,6 +21,22 @@ pub enum Action<P: PlayerCount> {
 pub enum Dapai {
     Moqie(TileKind),
     Shouqie(TileKind),
+}
+
+/// A claimed sequence. Consumed tiles are ordered by rank.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Chi<P: PlayerCount> {
+    pub from: Seat<P>,
+    pub tile: TileKind,
+    pub consumed: [TileKind; 2],
+}
+
+impl<P: PlayerCount> Copy for Chi<P> {}
+
+impl<P: PlayerCount> Clone for Chi<P> {
+    fn clone(&self) -> Self {
+        *self
+    }
 }
 
 /// A claimed triplet.

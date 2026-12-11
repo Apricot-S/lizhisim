@@ -6,11 +6,11 @@ use lizhisim_rules::{RuleSet, Shiti};
 use thiserror::Error;
 
 use lizhisim_core::{
-    action::{Dapai, Peng},
+    action::{Chi, Dapai, Peng},
     bingpai::{Bingpai, BingpaiError},
     fulu::Fulu,
     he::{He, Sipai},
-    player_count::PlayerCount,
+    player_count::{FourPlayer, PlayerCount},
     seat::Seat,
     tile::TileKind,
 };
@@ -32,6 +32,35 @@ pub enum PlayerError {
     Bingpai(#[from] BingpaiError),
 }
 
+/// Returns the tile an offset away within the same numbered suit.
+fn offset_tile(tile: TileKind, offset: isize) -> Option<TileKind> {
+    let index = tile.to_base_kind().index();
+    let target = index.checked_add_signed(offset)?;
+    (index < TileKind::Z1.index() && target / 9 == index / 9).then(|| TileKind::ALL[target])
+}
+
+fn forbidden_tiles(shiti: Shiti, tile: TileKind, suji: Option<TileKind>) -> [Option<TileKind>; 2] {
+    let same = Some(tile.to_base_kind());
+    match shiti {
+        Shiti::Allow => [None, None],
+        Shiti::ForbidSameTile => [same, None],
+        Shiti::ForbidSameTileAndSuji => [same, suji],
+    }
+}
+
+fn chi_forbidden<P: PlayerCount>(shiti: Shiti, chi: Chi<P>) -> [Option<TileKind>; 2] {
+    let tile = chi.tile.to_base_kind();
+    let [low, high] = chi.consumed.map(TileKind::to_base_kind);
+    let suji = if tile < low {
+        offset_tile(tile, 3)
+    } else if tile > high {
+        offset_tile(tile, -3)
+    } else {
+        None
+    };
+    forbidden_tiles(shiti, tile, suji)
+}
+
 /// One seat's tiles during a round.
 #[derive(Debug)]
 pub struct Player<'a, 'rules, P: PlayerCount> {
@@ -40,7 +69,7 @@ pub struct Player<'a, 'rules, P: PlayerCount> {
     zimopai: Option<TileKind>,
     fulu: heapless::Vec<Fulu<P>, 4>,
     he: He<P>,
-    forbidden_discard: Option<TileKind>,
+    forbidden_discards: [Option<TileKind>; 2],
 }
 
 impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
@@ -52,7 +81,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
             zimopai: None,
             fulu: heapless::Vec::new(),
             he: He::new(),
-            forbidden_discard: None,
+            forbidden_discards: [None; 2],
         }
     }
 
@@ -85,6 +114,44 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
             .map(Dapai::Shouqie)
             .chain(self.zimopai.map(Dapai::Moqie))
             .filter(|&discard| self.check_shiti(discard).is_ok())
+    }
+
+    /// Lists sequences that leave at least one legal discard after consuming the pair.
+    pub fn chi_candidates(&self, from: Seat<P>, tile: TileKind) -> impl Iterator<Item = Chi<P>> {
+        let mut candidates = heapless::Vec::<_, 6>::new();
+        if P::COUNT != FourPlayer::COUNT || self.fulu.is_full() {
+            return candidates.into_iter();
+        }
+        for [a, b] in [[-2, -1], [-1, 1], [1, 2]] {
+            let (Some(low), Some(high)) = (offset_tile(tile, a), offset_tile(tile, b)) else {
+                continue;
+            };
+            let variants = |kind: TileKind| {
+                let red = kind.to_hong_baopai();
+                core::iter::once(kind)
+                    .chain((red != kind).then_some(red))
+                    .filter(|&k| self.bingpai.count(k) > 0)
+            };
+            for first in variants(low) {
+                for second in variants(high) {
+                    let chi = Chi {
+                        from,
+                        tile,
+                        consumed: [first, second],
+                    };
+                    let forbidden = chi_forbidden(self.rules.shiti(), chi);
+                    if TileKind::ALL.into_iter().any(|k| {
+                        self.bingpai.count(k) > u8::from(chi.consumed.contains(&k))
+                            && !forbidden.contains(&Some(k.to_base_kind()))
+                    }) {
+                        candidates
+                            .push(chi)
+                            .unwrap_or_else(|_| unreachable!("at most six chi candidates"));
+                    }
+                }
+            }
+        }
+        candidates.into_iter()
     }
 
     /// Lists the distinct triplets that can claim the given seat's discard.
@@ -170,7 +237,25 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
             .unwrap_or_else(|_| unreachable!("the river has room for the discard"));
 
         self.zimopai = None;
-        self.forbidden_discard = None;
+        self.forbidden_discards = [None; 2];
+        Ok(())
+    }
+
+    /// Forms a sequence and restricts the immediate discard.
+    pub fn chi(&mut self, chi: Chi<P>) -> Result<(), PlayerError> {
+        if !self
+            .chi_candidates(chi.from, chi.tile)
+            .any(|c| c.consumed == chi.consumed)
+        {
+            return Err(PlayerError::InvalidFuluCandidate { tile: chi.tile });
+        }
+        for tile in chi.consumed {
+            self.bingpai.remove(tile)?;
+        }
+        self.fulu
+            .push(Fulu::Chi(chi))
+            .unwrap_or_else(|_| unreachable!("checked meld capacity"));
+        self.forbidden_discards = chi_forbidden(self.rules.shiti(), chi);
         Ok(())
     }
 
@@ -182,16 +267,13 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
         {
             return Err(PlayerError::InvalidFuluCandidate { tile: peng.tile });
         }
-        let [a, b] = peng.consumed;
-        self.bingpai.remove(a)?;
-        self.bingpai.remove(b)?;
+        for tile in peng.consumed {
+            self.bingpai.remove(tile)?;
+        }
         self.fulu
             .push(Fulu::Peng(peng))
             .unwrap_or_else(|_| unreachable!("checked triplet capacity"));
-        self.forbidden_discard = match self.rules.shiti() {
-            Shiti::Allow => None,
-            Shiti::ForbidSameTile | Shiti::ForbidSameTileAndSuji => Some(peng.tile.to_base_kind()),
-        };
+        self.forbidden_discards = forbidden_tiles(self.rules.shiti(), peng.tile, None);
         Ok(())
     }
 
@@ -202,7 +284,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
 
     fn check_shiti(&self, discard: Dapai) -> Result<(), PlayerError> {
         let (Dapai::Shouqie(kind) | Dapai::Moqie(kind)) = discard;
-        if self.forbidden_discard == Some(kind.to_base_kind()) {
+        if self.forbidden_discards.contains(&Some(kind.to_base_kind())) {
             return Err(PlayerError::ShitiForbidden { kind });
         }
         Ok(())
@@ -231,6 +313,93 @@ mod tests {
             hand.add(kind).unwrap();
         }
         hand
+    }
+
+    #[test]
+    fn chi_keeps_red_consumption_distinct_and_forbids_both_fives_on_suji() {
+        use TileKind::{M0, M2, M3, M4, M5, M6, Z1};
+        let mut counts = TileKind::ALL.map(|k| if k.is_hong_baopai() { 0 } else { 4 });
+        counts[M0.index()] = 1;
+        counts[M5.index()] = 3;
+        let inventory = TileInventory::<FourPlayer>::new(counts).unwrap();
+        let rules = RULES.with_shiti(Shiti::ForbidSameTileAndSuji);
+        let from = Seat::from_index(0).unwrap();
+        let mut hand = Bingpai::new(&inventory);
+        for k in [M3, M4, M0, M5, Z1] {
+            hand.add(k).unwrap();
+        }
+        let mut player = Player::new(&rules, hand);
+        assert!(
+            player
+                .chi_candidates(from, M6)
+                .map(|c| c.consumed)
+                .eq([[M4, M5], [M4, M0]])
+        );
+        player
+            .chi(Chi {
+                from,
+                tile: M2,
+                consumed: [M3, M4],
+            })
+            .unwrap();
+        assert!(player.dapai_candidates().eq([Dapai::Shouqie(Z1)]));
+    }
+
+    #[test]
+    fn chi_candidates_and_discards_follow_the_same_shiti_rule() {
+        use TileKind::{P1, P2, P3, P4, Z1};
+        let inventory = inventory();
+        let from = Seat::from_index(0).unwrap();
+        for shiti in [
+            Shiti::Allow,
+            Shiti::ForbidSameTile,
+            Shiti::ForbidSameTileAndSuji,
+        ] {
+            let rules = RULES.with_shiti(shiti);
+            for (tile, consumed, remaining, permitted) in [
+                (P2, [P1, P3], P2, shiti == Shiti::Allow),
+                (P4, [P2, P3], P1, shiti != Shiti::ForbidSameTileAndSuji),
+                (P1, [P2, P3], P4, shiti != Shiti::ForbidSameTileAndSuji),
+            ] {
+                let chi = Chi {
+                    from,
+                    tile,
+                    consumed,
+                };
+                for extra_discard in [false, true] {
+                    let mut hand = Bingpai::new(&inventory);
+                    for k in consumed.into_iter().chain([remaining, remaining]) {
+                        hand.add(k).unwrap();
+                    }
+                    if extra_discard {
+                        hand.add(Z1).unwrap();
+                    }
+                    let mut player = Player::new(&rules, hand);
+                    let offered = player.chi_candidates(from, tile).any(|c| c == chi);
+                    assert_eq!(offered, permitted || extra_discard);
+                    if !offered {
+                        assert_eq!(
+                            player.chi(chi),
+                            Err(PlayerError::InvalidFuluCandidate { tile })
+                        );
+                        continue;
+                    }
+                    player.chi(chi).unwrap();
+                    assert_eq!(player.fulu(), &[Fulu::Chi(chi)]);
+                    let discard = Dapai::Shouqie(remaining);
+                    assert_eq!(player.dapai_candidates().any(|d| d == discard), permitted);
+                    if !permitted {
+                        assert_eq!(
+                            player.dapai(discard),
+                            Err(PlayerError::ShitiForbidden { kind: remaining })
+                        );
+                        player.dapai(Dapai::Shouqie(Z1)).unwrap();
+                        player.zimo(Z1).unwrap();
+                    }
+                    player.dapai(discard).unwrap();
+                }
+            }
+        }
     }
 
     #[test]

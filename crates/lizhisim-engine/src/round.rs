@@ -3,7 +3,7 @@
 // This file is part of https://github.com/Apricot-S/lizhisim
 
 use lizhisim_core::{
-    action::{Action, Dapai, Peng},
+    action::{Action, Chi, Dapai, Peng},
     bipai::{Bipai, BipaiError},
     player_count::PlayerCount,
     seat::Seat,
@@ -152,6 +152,14 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
                     .next()
                     .is_some()
         });
+        let responder = responder.or_else(|| {
+            (self.bipai.remaining() > 0
+                && self.players.as_ref()[next]
+                    .chi_candidates(actor, kind)
+                    .next()
+                    .is_some())
+            .then_some(next)
+        });
         let outcome = match responder {
             Some(i) => DapaiOutcome::Response(self.transition(AwaitResponse {
                 actor,
@@ -171,20 +179,61 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
         self.phase.responder
     }
 
-    /// The pass and each distinct triplet available to the responding seat.
+    /// Pass and the melds available to this seat on the pending discard.
     pub fn legal_actions(&self) -> impl Iterator<Item = Action<P>> {
         let player = &self.players.as_ref()[usize::from(self.phase.responder.index())];
-        core::iter::once(Action::Pass).chain(
-            player
-                .peng_candidates(self.phase.actor, self.phase.kind)
-                .map(Action::Peng),
-        )
+        core::iter::once(Action::Pass)
+            .chain(
+                player
+                    .peng_candidates(self.phase.actor, self.phase.kind)
+                    .map(Action::Peng),
+            )
+            .chain(
+                (self.phase.responder.index() == self.phase.next.index())
+                    .then_some(())
+                    .into_iter()
+                    .flat_map(move |_| {
+                        player
+                            .chi_candidates(self.phase.actor, self.phase.kind)
+                            .map(Action::Chi)
+                    }),
+            )
     }
 
-    /// Declines the claim and resumes the normal draw order.
-    pub fn pass(self) -> RoundState<'a, 'rules, P, B, AwaitZimo<P>> {
+    /// Offers chi to the next seat after a different seat declines peng.
+    pub fn pass(mut self) -> DapaiOutcome<'a, 'rules, P, B> {
         let seat = self.phase.next;
-        self.transition(AwaitZimo { seat })
+        if self.phase.responder.index() != seat.index()
+            && self.players.as_ref()[usize::from(seat.index())]
+                .chi_candidates(self.phase.actor, self.phase.kind)
+                .next()
+                .is_some()
+        {
+            self.phase.responder = seat;
+            return DapaiOutcome::Response(self);
+        }
+        DapaiOutcome::Draw(self.transition(AwaitZimo { seat }))
+    }
+
+    /// Claims the preceding seat's discard and immediately gives the caller a discard.
+    pub fn chi(
+        mut self,
+        chi: Chi<P>,
+    ) -> RoundResult<RoundState<'a, 'rules, P, B, AwaitDapai<P>>, impl Iterator<Item = Event<P>>>
+    {
+        let seat = self.phase.responder;
+        if seat.index() != self.phase.next.index()
+            || chi.from.index() != self.phase.actor.index()
+            || chi.tile != self.phase.kind
+        {
+            return Err(RoundError::ClaimedDiscardMismatch);
+        }
+        self.players.as_mut()[usize::from(seat.index())].chi(chi)?;
+        self.players.as_mut()[usize::from(chi.from.index())].mark_last_discard_called(seat);
+        Ok((
+            self.transition(AwaitDapai { seat }),
+            [Event::Chi { seat, chi }].into_iter(),
+        ))
     }
 
     /// Claims the discard and gives the caller a discard without drawing.
@@ -252,6 +301,17 @@ mod tests {
         bipai::SequentialBipai, player_count::FourPlayer, tile::TileKind,
         tile_inventory::TileInventory,
     };
+
+    fn pass_all<'a, 'r, B: Bipai<'a, FourPlayer>>(
+        mut outcome: DapaiOutcome<'a, 'r, FourPlayer, B>,
+    ) -> RoundState<'a, 'r, FourPlayer, B, AwaitZimo<FourPlayer>> {
+        loop {
+            match outcome {
+                DapaiOutcome::Response(response) => outcome = response.pass(),
+                DapaiOutcome::Draw(draw) => return draw,
+            }
+        }
+    }
 
     const BAOPAI: RuleSet<FourPlayer> = RuleSet::new(true);
     const NO_BAOPAI: RuleSet<FourPlayer> = RuleSet::new(false);
@@ -329,6 +389,50 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn passing_peng_offers_chi_to_the_next_seat_without_drawing() {
+        use TileKind::{M1, M2, M3};
+        let (mut tiles, inventory) = wall();
+        tiles.swap(4, 8);
+        tiles.swap(1, 9);
+        tiles.swap(2, 10);
+        let dealer = Seat::from_index(0).unwrap();
+        let caller = Seat::from_index(1).unwrap();
+        let wall = SequentialBipai::new(&tiles, &inventory).unwrap();
+        let (round, _) = RoundState::new(&BAOPAI, wall, dealer).unwrap();
+        let remaining = round.bipai().remaining();
+        let (DapaiOutcome::Response(response), _) = round.dapai(Dapai::Shouqie(M1)).unwrap() else {
+            panic!("expected peng response")
+        };
+        assert_eq!(response.responder().index(), 2);
+        assert!(
+            !response
+                .legal_actions()
+                .any(|a| matches!(a, Action::Chi(_)))
+        );
+        let DapaiOutcome::Response(response) = response.pass() else {
+            panic!("expected chi response")
+        };
+        let chi = Chi {
+            from: dealer,
+            tile: M1,
+            consumed: [M2, M3],
+        };
+        assert_eq!(response.responder(), caller);
+        assert!(
+            response
+                .legal_actions()
+                .eq([Action::Pass, Action::Chi(chi)])
+        );
+        let (round, mut events) = response.chi(chi).unwrap();
+        assert!(
+            matches!(events.next(), Some(Event::Chi { seat, chi: actual }) if seat == caller && actual == chi)
+        );
+        assert_eq!(round.seat(), caller);
+        assert_eq!(round.bipai().remaining(), remaining);
+        assert_eq!(round.players()[0].he()[0].called_by, Some(caller));
     }
 
     #[test]
@@ -422,12 +526,7 @@ mod tests {
         let (round, _) = RoundState::new(&BAOPAI, bipai, zhuangjia).unwrap();
 
         let (awaiting_draw, _) = round.dapai(Dapai::Shouqie(tiles[0])).unwrap();
-        let (outcome, mut events) = match awaiting_draw {
-            DapaiOutcome::Draw(draw) => draw,
-            DapaiOutcome::Response(response) => response.pass(),
-        }
-        .zimo()
-        .unwrap();
+        let (outcome, mut events) = pass_all(awaiting_draw).zimo().unwrap();
         let ZimoOutcome::Drew(next_turn) = outcome else {
             panic!("the next seat should draw from the live wall");
         };
@@ -450,12 +549,7 @@ mod tests {
                 panic!("expected a discard candidate");
             };
             let (awaiting_draw, _) = round.dapai(discard).unwrap();
-            let (outcome, _) = match awaiting_draw {
-                DapaiOutcome::Draw(draw) => draw,
-                DapaiOutcome::Response(response) => response.pass(),
-            }
-            .zimo()
-            .unwrap();
+            let (outcome, _) = pass_all(awaiting_draw).zimo().unwrap();
             let ZimoOutcome::Drew(next) = outcome else {
                 panic!("the live wall should still have tiles");
             };
@@ -466,12 +560,7 @@ mod tests {
             panic!("expected a final discard candidate");
         };
         let (awaiting_draw, _) = round.dapai(discard).unwrap();
-        let (outcome, mut events) = match awaiting_draw {
-            DapaiOutcome::Draw(draw) => draw,
-            DapaiOutcome::Response(response) => response.pass(),
-        }
-        .zimo()
-        .unwrap();
+        let (outcome, mut events) = pass_all(awaiting_draw).zimo().unwrap();
 
         assert!(matches!(outcome, ZimoOutcome::Ended(_)));
         assert!(matches!(events.next(), Some(Event::HuangpaiPingju)));

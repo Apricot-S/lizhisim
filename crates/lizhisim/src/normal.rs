@@ -176,7 +176,7 @@ pub fn run_round_4p(
             thread::park_timeout(Duration::from_millis(50));
         }
     };
-    let ended = loop {
+    let ended = 'turn: loop {
         let seat = round.seat();
         let action = decide(
             seat,
@@ -186,22 +186,28 @@ pub fn run_round_4p(
         let Action::Dapai(dapai) = action else {
             return Err(RunError::InvalidDecision);
         };
-        let (after_discard, _) = round.dapai(dapai)?;
-        let awaiting_draw = match after_discard {
-            DapaiOutcome::Draw(draw) => draw,
-            DapaiOutcome::Response(response) => {
-                let seat = response.responder();
-                match decide(
-                    seat,
-                    response.legal_actions().collect(),
-                    round_observation(response.players(), seat, response.bipai()),
-                )? {
-                    Action::Pass => response.pass(),
-                    Action::Peng(peng) => {
-                        (round, _) = response.peng(peng)?;
-                        continue;
+        let (mut after_discard, _) = round.dapai(dapai)?;
+        let awaiting_draw = loop {
+            match after_discard {
+                DapaiOutcome::Draw(draw) => break draw,
+                DapaiOutcome::Response(response) => {
+                    let seat = response.responder();
+                    match decide(
+                        seat,
+                        response.legal_actions().collect(),
+                        round_observation(response.players(), seat, response.bipai()),
+                    )? {
+                        Action::Pass => after_discard = response.pass(),
+                        Action::Chi(chi) => {
+                            (round, _) = response.chi(chi)?;
+                            continue 'turn;
+                        }
+                        Action::Peng(peng) => {
+                            (round, _) = response.peng(peng)?;
+                            continue 'turn;
+                        }
+                        _ => return Err(RunError::InvalidDecision),
                     }
-                    _ => return Err(RunError::InvalidDecision),
                 }
             }
         };

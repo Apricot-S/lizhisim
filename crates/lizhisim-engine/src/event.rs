@@ -3,7 +3,7 @@
 // This file is part of https://github.com/Apricot-S/lizhisim
 
 use lizhisim_core::{
-    action::{Dapai, Peng},
+    action::{Chi, Dapai, Peng},
     player_count::PlayerCount,
     seat::Seat,
     tile::{TileCounts, TileKind},
@@ -25,6 +25,10 @@ pub enum Event<P: PlayerCount> {
     Dapai {
         seat: Seat<P>,
         dapai: Dapai,
+    },
+    Chi {
+        seat: Seat<P>,
+        chi: Chi<P>,
     },
     Peng {
         seat: Seat<P>,
