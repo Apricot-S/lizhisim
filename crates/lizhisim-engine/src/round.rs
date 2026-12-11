@@ -202,7 +202,7 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
         if peng.from.index() != actor.index() || peng.tile != kind {
             return Err(RoundError::ClaimedDiscardMismatch);
         }
-        self.players.as_mut()[usize::from(responder.index())].peng(peng)?;
+        self.players.as_mut()[usize::from(responder.index())].peng(self.rules, peng)?;
         self.players.as_mut()[usize::from(actor.index())].mark_last_discard_called(responder);
         let event = Event::Peng {
             seat: responder,

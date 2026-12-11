@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // This file is part of https://github.com/Apricot-S/lizhisim
 
+use lizhisim_rules::{RuleSet, Shiti};
 use thiserror::Error;
 
 use lizhisim_core::{
@@ -21,6 +22,8 @@ pub enum PlayerError {
     AlreadyHasZimopai,
     #[error("the player does not hold {kind:?} as the drawn tile")]
     ZimopaiMismatch { kind: TileKind },
+    #[error("shiti forbids discarding {kind:?} immediately after a call")]
+    ShitiForbidden { kind: TileKind },
     #[error("the player's river is full")]
     HeFull,
     #[error("the selected meld is not a legal candidate for {tile:?}")]
@@ -36,6 +39,7 @@ pub struct Player<'a, P: PlayerCount> {
     zimopai: Option<TileKind>,
     fulu: heapless::Vec<Fulu<P>, 4>,
     he: He<P>,
+    forbidden_discard: Option<TileKind>,
 }
 
 impl<'a, P: PlayerCount> Player<'a, P> {
@@ -46,6 +50,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
             zimopai: None,
             fulu: heapless::Vec::new(),
             he: He::new(),
+            forbidden_discard: None,
         }
     }
 
@@ -77,6 +82,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
             .filter(move |&kind| self.bingpai.count(kind) > 0)
             .map(Dapai::Shouqie)
             .chain(self.zimopai.map(Dapai::Moqie))
+            .filter(|&discard| self.check_shiti(discard).is_ok())
     }
 
     /// Lists the distinct triplets that can claim the given seat's discard.
@@ -127,6 +133,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
     /// Returns an error without changing the player's tiles if the discard
     /// cannot be applied. The caller determines whether the player may discard.
     pub fn dapai(&mut self, discard: Dapai) -> Result<(), PlayerError> {
+        self.check_shiti(discard)?;
         if self.he.is_full() {
             return Err(PlayerError::HeFull);
         }
@@ -161,11 +168,12 @@ impl<'a, P: PlayerCount> Player<'a, P> {
             .unwrap_or_else(|_| unreachable!("the river has room for the discard"));
 
         self.zimopai = None;
+        self.forbidden_discard = None;
         Ok(())
     }
 
     /// Forms a triplet with the selected concealed pair.
-    pub fn peng(&mut self, peng: Peng<P>) -> Result<(), PlayerError> {
+    pub fn peng(&mut self, rules: &RuleSet<P>, peng: Peng<P>) -> Result<(), PlayerError> {
         if !self
             .peng_candidates(peng.from, peng.tile)
             .any(|candidate| candidate.consumed == peng.consumed)
@@ -178,12 +186,24 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         self.fulu
             .push(Fulu::Peng(peng))
             .unwrap_or_else(|_| unreachable!("checked triplet capacity"));
+        self.forbidden_discard = match rules.shiti() {
+            Shiti::Allow => None,
+            Shiti::ForbidSameTile | Shiti::ForbidSameTileAndSuji => Some(peng.tile.to_base_kind()),
+        };
         Ok(())
     }
 
     /// Records the caller of the most recent discard.
     pub fn mark_last_discard_called(&mut self, seat: Seat<P>) {
         self.he.mark_last_discard_called(seat);
+    }
+
+    fn check_shiti(&self, discard: Dapai) -> Result<(), PlayerError> {
+        let (Dapai::Shouqie(kind) | Dapai::Moqie(kind)) = discard;
+        if self.forbidden_discard == Some(kind.to_base_kind()) {
+            return Err(PlayerError::ShitiForbidden { kind });
+        }
+        Ok(())
     }
 }
 
@@ -207,6 +227,59 @@ mod tests {
             hand.add(kind).unwrap();
         }
         hand
+    }
+
+    #[test]
+    fn peng_shiti_applies_only_to_the_immediate_discard() {
+        use TileKind::{M0, M2, M5};
+        let mut counts = TileKind::ALL.map(|k| if k.is_hong_baopai() { 0 } else { 4 });
+        counts[M0.index()] = 1;
+        counts[M5.index()] = 3;
+        let inventory = TileInventory::<FourPlayer>::new(counts).unwrap();
+        for (claimed, remaining, consumed) in
+            [(M0, M5, [M5; 2]), (M5, M0, [M5; 2]), (M5, M5, [M5, M0])]
+        {
+            for shiti in [
+                Shiti::Allow,
+                Shiti::ForbidSameTile,
+                Shiti::ForbidSameTileAndSuji,
+            ] {
+                let mut hand = Bingpai::new(&inventory);
+                for tile in [consumed[0], consumed[1], remaining, M2] {
+                    hand.add(tile).unwrap();
+                }
+                let mut player = Player::new(hand);
+                let rules = RuleSet::new(true).with_shiti(shiti);
+                player
+                    .peng(
+                        &rules,
+                        Peng {
+                            from: Seat::from_index(0).unwrap(),
+                            tile: claimed,
+                            consumed,
+                        },
+                    )
+                    .unwrap();
+
+                let discard = Dapai::Shouqie(remaining);
+                assert_eq!(
+                    player.dapai_candidates().any(|d| d == discard),
+                    shiti == Shiti::Allow
+                );
+                if shiti != Shiti::Allow {
+                    assert_eq!(
+                        player.dapai(discard),
+                        Err(PlayerError::ShitiForbidden { kind: remaining })
+                    );
+                    // A pon never forbids the suji tile, even in the strictest mode.
+                    assert!(player.dapai_candidates().any(|d| d == Dapai::Shouqie(M2)));
+                    player.dapai(Dapai::Shouqie(M2)).unwrap();
+                    player.zimo(TileKind::P1).unwrap();
+                    assert!(player.dapai_candidates().any(|d| d == discard));
+                }
+                player.dapai(discard).unwrap();
+            }
+        }
     }
 
     #[test]
