@@ -1,6 +1,6 @@
 # テストリスト
 
-作成日: 2026-11-20。現在は **candidate design** としての管理案と候補リストであり、採用済みの TL-002・TL-004・TL-005 を除き、実装順は未決である。[公開 API の契約](api-contract.md)と[回答記録](questions.md)を根拠とする。
+作成日: 2026-11-20。現在は **candidate design** としての管理案と候補リストであり、採用済みの TL-002・TL-004・TL-005・TL-006 を除き、実装順は未決である。[公開 API の契約](api-contract.md)と[回答記録](questions.md)を根拠とする。
 
 ## 作成と管理の案
 
@@ -37,6 +37,7 @@
 | TL-003 | 公開 API の受入 | AC-03、第74・77・78・145〜149問 | 四人1vs3のデュプリケート一セットで4配置分の結果とグループの対応を得る。完全なセットの順位件数は1席側4件・3席側12件 | 候補 | 未着手 | 人数型・登録・構成を反映した API と実行入力。内部配置の出力順を独立に固定しない |
 | TL-004 | 公開 API の受入 | AC-01、第54・67〜69問、遷移01・02 | 親の初回要求で、観測した配牌と提示された打牌候補が一致する | 採用済み | 検証済み | [統合テスト](../../crates/lizhisim/tests/first_discard.rs) の `opening_discards_match_the_dealers_dealt_hand`。2026-12-11 に `cargo test --offline -p lizhisim --tests` が成功 |
 | TL-005 | 公開 API の受入 | AC-01、遷移01・02、表ドラ表示 | 表ドラ有効の固定牌山で、親の初回要求に含まれる公開表示牌が指定した初期表示牌1枚と一致する | 採用済み | 検証済み | [統合テスト](../../crates/lizhisim/tests/initial_indicator.rs)。2026-12-11 に `cargo test --offline -p lizhisim` が成功 |
+| TL-006 | 公開 API の受入 | AC-01、遷移01・02、表ドラ表示 | TL-005 と同じ固定牌山・同じ親で表ドラを無効にすると、親の初回要求の表示牌一覧は空になる | 採用済み | 検証済み | [統合テスト](../../crates/lizhisim/tests/initial_indicator.rs)。2026-12-11 に `cargo test --offline -p lizhisim` が成功 |
 
 初期の網羅率目標・全テスト一覧・テストフレームワークの追加は今回決めない。既存 Rust のテストがあることを、新設計の検証済み扱いにしない。
 

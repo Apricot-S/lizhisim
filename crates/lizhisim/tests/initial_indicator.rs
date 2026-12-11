@@ -30,8 +30,7 @@ impl Agent<FourPlayer> for IndicatorProbe {
     }
 }
 
-#[test]
-fn dealer_sees_initial_baopai_indicator_in_first_decision() {
+fn opening_indicators(enable_baopai: bool) -> Vec<TileKind> {
     let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
     let inventory = TileInventory::new(counts).unwrap();
     let mut tiles: [TileKind; 136] = std::array::from_fn(|index| TileKind::ALL[index / 4]);
@@ -51,9 +50,21 @@ fn dealer_sees_initial_baopai_indicator_in_first_decision() {
         [handle; 4],
         dealer,
         wall,
-        &RuleSet::new(true),
+        &RuleSet::new(enable_baopai),
         stop,
     );
     assert!(matches!(outcome, Err(RunError::UserStop)), "{outcome:?}");
-    assert_eq!(probe.observed, Some((dealer, vec![TileKind::M1])));
+    let (seat, indicators) = probe.observed.expect("expected the first decision");
+    assert_eq!(seat, dealer);
+    indicators
+}
+
+#[test]
+fn dealer_sees_initial_baopai_indicator_in_first_decision() {
+    assert_eq!(opening_indicators(true), [TileKind::M1]);
+}
+
+#[test]
+fn dealer_sees_no_indicators_when_baopai_is_disabled() {
+    assert!(opening_indicators(false).is_empty());
 }
