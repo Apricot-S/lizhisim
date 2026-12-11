@@ -34,7 +34,8 @@ pub enum PlayerError {
 
 /// One seat's tiles during a round.
 #[derive(Debug)]
-pub struct Player<'a, P: PlayerCount> {
+pub struct Player<'a, 'rules, P: PlayerCount> {
+    rules: &'rules RuleSet<P>,
     bingpai: Bingpai<'a, P>,
     zimopai: Option<TileKind>,
     fulu: heapless::Vec<Fulu<P>, 4>,
@@ -42,10 +43,11 @@ pub struct Player<'a, P: PlayerCount> {
     forbidden_discard: Option<TileKind>,
 }
 
-impl<'a, P: PlayerCount> Player<'a, P> {
+impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
     /// Creates a player from the hand supplied by the deal.
-    pub const fn new(bingpai: Bingpai<'a, P>) -> Self {
+    pub const fn new(rules: &'rules RuleSet<P>, bingpai: Bingpai<'a, P>) -> Self {
         Self {
+            rules,
             bingpai,
             zimopai: None,
             fulu: heapless::Vec::new(),
@@ -173,7 +175,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
     }
 
     /// Forms a triplet with the selected concealed pair.
-    pub fn peng(&mut self, rules: &RuleSet<P>, peng: Peng<P>) -> Result<(), PlayerError> {
+    pub fn peng(&mut self, peng: Peng<P>) -> Result<(), PlayerError> {
         if !self
             .peng_candidates(peng.from, peng.tile)
             .any(|candidate| candidate.consumed == peng.consumed)
@@ -186,7 +188,7 @@ impl<'a, P: PlayerCount> Player<'a, P> {
         self.fulu
             .push(Fulu::Peng(peng))
             .unwrap_or_else(|_| unreachable!("checked triplet capacity"));
-        self.forbidden_discard = match rules.shiti() {
+        self.forbidden_discard = match self.rules.shiti() {
             Shiti::Allow => None,
             Shiti::ForbidSameTile | Shiti::ForbidSameTileAndSuji => Some(peng.tile.to_base_kind()),
         };
@@ -211,6 +213,8 @@ impl<'a, P: PlayerCount> Player<'a, P> {
 mod tests {
     use super::*;
     use lizhisim_core::{player_count::FourPlayer, tile_inventory::TileInventory};
+
+    const RULES: RuleSet<FourPlayer> = RuleSet::new(true);
 
     fn inventory() -> TileInventory<FourPlayer> {
         TileInventory::new(TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 }))
@@ -248,17 +252,14 @@ mod tests {
                 for tile in [consumed[0], consumed[1], remaining, M2] {
                     hand.add(tile).unwrap();
                 }
-                let mut player = Player::new(hand);
-                let rules = RuleSet::new(true).with_shiti(shiti);
+                let rules = RULES.with_shiti(shiti);
+                let mut player = Player::new(&rules, hand);
                 player
-                    .peng(
-                        &rules,
-                        Peng {
-                            from: Seat::from_index(0).unwrap(),
-                            tile: claimed,
-                            consumed,
-                        },
-                    )
+                    .peng(Peng {
+                        from: Seat::from_index(0).unwrap(),
+                        tile: claimed,
+                        consumed,
+                    })
                     .unwrap();
 
                 let discard = Dapai::Shouqie(remaining);
@@ -287,19 +288,19 @@ mod tests {
         let inventory = inventory();
         let hand = dealt_hand(&inventory);
         let expected = *hand.counts();
-        assert_eq!(Player::new(hand).bingpai().counts(), &expected);
+        assert_eq!(Player::new(&RULES, hand).bingpai().counts(), &expected);
     }
 
     #[test]
     fn starts_without_a_drawn_tile() {
         let inventory = inventory();
-        assert_eq!(Player::new(dealt_hand(&inventory)).zimopai(), None);
+        assert_eq!(Player::new(&RULES, dealt_hand(&inventory)).zimopai(), None);
     }
 
     #[test]
     fn stores_the_drawn_tile() {
         let inventory = inventory();
-        let mut player = Player::new(dealt_hand(&inventory));
+        let mut player = Player::new(&RULES, dealt_hand(&inventory));
         player.zimo(TileKind::M1).unwrap();
         assert_eq!(player.zimopai(), Some(TileKind::M1));
     }
@@ -307,7 +308,7 @@ mod tests {
     #[test]
     fn rejects_a_second_draw() {
         let inventory = inventory();
-        let mut player = Player::new(dealt_hand(&inventory));
+        let mut player = Player::new(&RULES, dealt_hand(&inventory));
         player.zimo(TileKind::M1).unwrap();
         assert_eq!(
             player.zimo(TileKind::M2),
@@ -318,7 +319,7 @@ mod tests {
     #[test]
     fn retains_the_first_drawn_tile_after_a_second_draw_fails() {
         let inventory = inventory();
-        let mut player = Player::new(dealt_hand(&inventory));
+        let mut player = Player::new(&RULES, dealt_hand(&inventory));
         player.zimo(TileKind::M1).unwrap();
         let _ = player.zimo(TileKind::M2);
         assert_eq!(player.zimopai(), Some(TileKind::M1));
@@ -333,7 +334,7 @@ mod tests {
         for kind in [M1, M1, P2] {
             hand.add(kind).unwrap();
         }
-        let player = Player::new(hand);
+        let player = Player::new(&RULES, hand);
 
         assert!(
             player
@@ -350,7 +351,7 @@ mod tests {
         let mut hand = Bingpai::new(&inventory);
         hand.add(M1).unwrap();
         hand.add(P2).unwrap();
-        let mut player = Player::new(hand);
+        let mut player = Player::new(&RULES, hand);
         player.zimo(M1).unwrap();
 
         assert!(player.dapai_candidates().eq([
@@ -363,7 +364,7 @@ mod tests {
     #[test]
     fn folds_the_drawn_tile_into_the_hand_after_shouqie() {
         let inventory = inventory();
-        let mut player = Player::new(dealt_hand(&inventory));
+        let mut player = Player::new(&RULES, dealt_hand(&inventory));
         let mut expected = *player.bingpai().counts();
         expected[TileKind::M1.index()] -= 1;
         expected[TileKind::M2.index()] += 1;
@@ -375,7 +376,7 @@ mod tests {
     #[test]
     fn clears_the_drawn_tile_after_moqie() {
         let inventory = inventory();
-        let mut player = Player::new(dealt_hand(&inventory));
+        let mut player = Player::new(&RULES, dealt_hand(&inventory));
         player.zimo(TileKind::M1).unwrap();
         player.dapai(Dapai::Moqie(TileKind::M1)).unwrap();
         assert_eq!(player.zimopai(), None);
@@ -384,7 +385,7 @@ mod tests {
     #[test]
     fn rejects_moqie_of_a_different_tile() {
         let inventory = inventory();
-        let mut player = Player::new(dealt_hand(&inventory));
+        let mut player = Player::new(&RULES, dealt_hand(&inventory));
         player.zimo(TileKind::M1).unwrap();
         assert_eq!(
             player.dapai(Dapai::Moqie(TileKind::M2)),
@@ -395,7 +396,7 @@ mod tests {
     #[test]
     fn records_a_moqie_in_the_river() {
         let inventory = inventory();
-        let mut player = Player::new(dealt_hand(&inventory));
+        let mut player = Player::new(&RULES, dealt_hand(&inventory));
         player.zimo(TileKind::M1).unwrap();
         player.dapai(Dapai::Moqie(TileKind::M1)).unwrap();
         assert_eq!(
@@ -411,7 +412,7 @@ mod tests {
     #[test]
     fn leaves_the_river_empty_after_an_invalid_discard() {
         let inventory = inventory();
-        let mut player = Player::new(dealt_hand(&inventory));
+        let mut player = Player::new(&RULES, dealt_hand(&inventory));
         player.dapai(Dapai::Moqie(TileKind::M1)).unwrap_err();
         assert!(player.he().is_empty());
     }
@@ -419,7 +420,7 @@ mod tests {
     #[test]
     fn rejects_the_twenty_eighth_discard() {
         let inventory = inventory();
-        let mut player = Player::new(dealt_hand(&inventory));
+        let mut player = Player::new(&RULES, dealt_hand(&inventory));
         for _ in 0..27 {
             player.zimo(TileKind::M1).unwrap();
             player.dapai(Dapai::Moqie(TileKind::M1)).unwrap();

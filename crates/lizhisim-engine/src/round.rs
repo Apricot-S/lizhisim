@@ -61,13 +61,13 @@ pub struct Ended;
 pub struct RoundState<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>, Phase> {
     rules: &'rules RuleSet<P>,
     bipai: B,
-    players: P::Array<Player<'a, P>>,
+    players: P::Array<Player<'a, 'rules, P>>,
     phase: Phase,
 }
 
 impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>, Phase> RoundState<'a, 'rules, P, B, Phase> {
     /// The players in fixed seat order, starting with the initial zhuangjia.
-    pub fn players(&self) -> &P::Array<Player<'a, P>> {
+    pub fn players(&self) -> &P::Array<Player<'a, 'rules, P>> {
         &self.players
     }
 
@@ -115,7 +115,7 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
         let round = Self {
             rules,
             bipai,
-            players: P::map_array(hands, Player::new),
+            players: P::map_array(hands, |hand| Player::new(rules, hand)),
             phase: AwaitDapai { seat: zhuangjia },
         };
         Ok((round, [start].into_iter()))
@@ -202,7 +202,7 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
         if peng.from.index() != actor.index() || peng.tile != kind {
             return Err(RoundError::ClaimedDiscardMismatch);
         }
-        self.players.as_mut()[usize::from(responder.index())].peng(self.rules, peng)?;
+        self.players.as_mut()[usize::from(responder.index())].peng(peng)?;
         self.players.as_mut()[usize::from(actor.index())].mark_last_discard_called(responder);
         let event = Event::Peng {
             seat: responder,

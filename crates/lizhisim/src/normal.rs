@@ -254,7 +254,7 @@ fn opening_context<P: PlayerCount>(seat: Seat<P>) -> AgentContext<P> {
 }
 
 fn round_observation(
-    players: &[Player<'_, FourPlayer>; 4],
+    players: &[Player<'_, '_, FourPlayer>; 4],
     seat: Seat<FourPlayer>,
     bipai: &SequentialBipai<'_, FourPlayer>,
 ) -> Observation<FourPlayer> {
@@ -266,7 +266,7 @@ fn round_observation(
 }
 
 fn opening_observation(
-    player: &Player<'_, FourPlayer>,
+    player: &Player<'_, '_, FourPlayer>,
     bipai: &SequentialBipai<'_, FourPlayer>,
 ) -> Observation<FourPlayer> {
     let zimopai = player.zimopai();
