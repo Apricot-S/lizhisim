@@ -53,6 +53,7 @@
 | 手出し | 手切 | `shouqie` | `Shouqie` |
 | チー | 吃 | `chi` | `Chi` |
 | ポン | 碰 | `peng` | `Peng` |
+| 喰い替え | 食替 | `shiti` | `Shiti`, `shiti` |
 | 暗槓 | 暗槓 | `angang` | `Angang` |
 | 大明槓 | 大明槓 | `daminggang` | `Daminggang` |
 | 加槓 | 加槓 | `jiagang` | `Jiagang` |
