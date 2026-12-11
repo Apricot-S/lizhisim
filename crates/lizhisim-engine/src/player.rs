@@ -122,7 +122,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
 
     /// Lists sequences that leave at least one legal discard after consuming the pair.
     pub fn chi_candidates(&self, from: Seat<P>, tile: TileKind) -> impl Iterator<Item = Chi<P>> {
-        let mut candidates = heapless::Vec::<_, 6>::new();
+        let mut candidates = heapless::Vec::<_, 5>::new();
         if P::COUNT != FourPlayer::COUNT || self.fulu.is_full() {
             return candidates.into_iter();
         }
