@@ -89,6 +89,17 @@ impl TileKind {
         matches!(self, Self::M0 | Self::P0 | Self::S0)
     }
 
+    /// Shifts a numbered tile by rank within its suit, returning an ordinary tile.
+    /// Returns None for honors or when the target rank falls outside 1 through 9.
+    pub fn offset(self, ranks: isize) -> Option<Self> {
+        if self.is_zipai() {
+            return None;
+        }
+        let target = self.to_base_kind().index().checked_add_signed(ranks)?;
+        let candidate = *Self::BASE_KINDS.get(target)?;
+        (candidate.suit() == self.suit()).then_some(candidate)
+    }
+
     /// Converts a red five to its regular counterpart, leaving other kinds unchanged.
     pub const fn to_base_kind(self) -> Self {
         match self {
@@ -131,6 +142,20 @@ mod tests {
             TileKind::Z5, TileKind::Z6, TileKind::Z7,
             TileKind::M0, TileKind::P0, TileKind::S0,
         ]);
+    }
+
+    #[test]
+    fn offsets_stay_within_one_numbered_suit() {
+        use TileKind::*;
+        assert_eq!(P0.offset(-1), Some(P4));
+        assert_eq!(P0.offset(0), Some(P5));
+        assert_eq!(P4.offset(1), Some(P5));
+        assert_eq!(M9.offset(1), None);
+        assert_eq!(P1.offset(-1), None);
+        assert_eq!(S9.offset(1), None);
+        assert_eq!(Z1.offset(0), None);
+        assert_eq!(S1.offset(isize::MIN), None);
+        assert_eq!(S9.offset(isize::MAX), None);
     }
 
     #[test]

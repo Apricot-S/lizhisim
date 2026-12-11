@@ -32,17 +32,6 @@ pub enum PlayerError {
     Bingpai(#[from] BingpaiError),
 }
 
-/// Returns the tile an offset away within the same numbered suit.
-fn offset_tile(tile: TileKind, offset: isize) -> Option<TileKind> {
-    if tile.is_zipai() {
-        return None;
-    }
-    let index = tile.to_base_kind().index();
-    let target = index.checked_add_signed(offset)?;
-    let candidate = *TileKind::BASE_KINDS.get(target)?;
-    (candidate.suit() == tile.suit()).then_some(candidate)
-}
-
 fn forbidden_tiles(
     shiti: Shiti,
     tile: TileKind,
@@ -66,9 +55,9 @@ fn chi_forbidden<P: PlayerCount>(shiti: Shiti, chi: Chi<P>) -> heapless::Vec<Til
     let tile = chi.tile.to_base_kind();
     let [low, high] = chi.consumed.map(TileKind::to_base_kind);
     let suji = if tile < low {
-        offset_tile(tile, 3)
+        tile.offset(3)
     } else if tile > high {
-        offset_tile(tile, -3)
+        tile.offset(-3)
     } else {
         None
     };
@@ -138,7 +127,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
 
         let candidates = [[-2, -1], [-1, 1], [1, 2]]
             .into_iter()
-            .filter_map(move |[a, b]| Some([offset_tile(tile, a)?, offset_tile(tile, b)?]))
+            .filter_map(move |[a, b]| Some([tile.offset(a)?, tile.offset(b)?]))
             .flat_map(chi_color_variants)
             .filter(move |pair| pair.iter().all(|&kind| self.bingpai.count(kind) > 0))
             .map(move |consumed| Chi {
