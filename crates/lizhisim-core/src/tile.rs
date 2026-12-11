@@ -55,6 +55,26 @@ impl TileKind {
     pub const fn is_hong_baopai(self) -> bool {
         matches!(self, Self::M0 | Self::P0 | Self::S0)
     }
+
+    /// Converts a red five to its regular counterpart, leaving other kinds unchanged.
+    pub const fn to_base_kind(self) -> Self {
+        match self {
+            Self::M0 => Self::M5,
+            Self::P0 => Self::P5,
+            Self::S0 => Self::S5,
+            _ => self,
+        }
+    }
+
+    /// Converts a regular five to its red counterpart, leaving other kinds unchanged.
+    pub const fn to_hong_baopai(self) -> Self {
+        match self {
+            Self::M5 => Self::M0,
+            Self::P5 => Self::P0,
+            Self::S5 => Self::S0,
+            _ => self,
+        }
+    }
 }
 
 /// Counts indexed by [`TileKind::index`].
@@ -96,5 +116,37 @@ mod tests {
                 .copied()
                 .all(|tile_kind| !tile_kind.is_hong_baopai())
         );
+    }
+
+    #[test]
+    fn to_base_kind_converts_only_red_fives() {
+        use TileKind::*;
+
+        const CONVERTED: [TileKind; 3] = [M0.to_base_kind(), P0.to_base_kind(), S0.to_base_kind()];
+        assert_eq!(CONVERTED, [M5, P5, S5]);
+
+        for kind in TileKind::ALL {
+            if !matches!(kind, M0 | P0 | S0) {
+                assert_eq!(kind.to_base_kind(), kind, "input: {kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn to_hong_baopai_converts_only_regular_fives() {
+        use TileKind::*;
+
+        const CONVERTED: [TileKind; 3] = [
+            M5.to_hong_baopai(),
+            P5.to_hong_baopai(),
+            S5.to_hong_baopai(),
+        ];
+        assert_eq!(CONVERTED, [M0, P0, S0]);
+
+        for kind in TileKind::ALL {
+            if !matches!(kind, M5 | P5 | S5) {
+                assert_eq!(kind.to_hong_baopai(), kind, "input: {kind:?}");
+            }
+        }
     }
 }
