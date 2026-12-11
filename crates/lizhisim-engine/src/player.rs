@@ -43,16 +43,20 @@ fn offset_tile(tile: TileKind, offset: isize) -> Option<TileKind> {
     (candidate.suit() == tile.suit()).then_some(candidate)
 }
 
-fn forbidden_tiles(shiti: Shiti, tile: TileKind, suji: Option<TileKind>) -> [Option<TileKind>; 2] {
-    let same = Some(tile.to_base_kind());
-    match shiti {
-        Shiti::Allow => [None, None],
-        Shiti::ForbidSameTile => [same, None],
-        Shiti::ForbidSameTileAndSuji => [same, suji],
+fn forbidden_tiles(
+    shiti: Shiti,
+    tile: TileKind,
+    suji: Option<TileKind>,
+) -> heapless::Vec<TileKind, 2> {
+    let same = tile.to_base_kind();
+    match (shiti, suji) {
+        (Shiti::Allow, _) => heapless::Vec::new(),
+        (Shiti::ForbidSameTileAndSuji, Some(other)) => heapless::Vec::from_array([same, other]),
+        _ => heapless::Vec::from_array([same]),
     }
 }
 
-fn chi_forbidden<P: PlayerCount>(shiti: Shiti, chi: Chi<P>) -> [Option<TileKind>; 2] {
+fn chi_forbidden<P: PlayerCount>(shiti: Shiti, chi: Chi<P>) -> heapless::Vec<TileKind, 2> {
     let tile = chi.tile.to_base_kind();
     let [low, high] = chi.consumed.map(TileKind::to_base_kind);
     let suji = if tile < low {
@@ -73,7 +77,7 @@ pub struct Player<'a, 'rules, P: PlayerCount> {
     zimopai: Option<TileKind>,
     fulu: heapless::Vec<Fulu<P>, 4>,
     he: He<P>,
-    forbidden_discards: [Option<TileKind>; 2],
+    forbidden_discards: heapless::Vec<TileKind, 2>,
 }
 
 impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
@@ -85,7 +89,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
             zimopai: None,
             fulu: heapless::Vec::new(),
             he: He::new(),
-            forbidden_discards: [None; 2],
+            forbidden_discards: heapless::Vec::new(),
         }
     }
 
@@ -146,7 +150,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
                     let forbidden = chi_forbidden(self.rules.shiti(), chi);
                     if TileKind::ALL.into_iter().any(|k| {
                         self.bingpai.count(k) > u8::from(chi.consumed.contains(&k))
-                            && !forbidden.contains(&Some(k.to_base_kind()))
+                            && !forbidden.contains(&k.to_base_kind())
                     }) {
                         candidates
                             .push(chi)
@@ -241,7 +245,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
             .unwrap_or_else(|_| unreachable!("the river has room for the discard"));
 
         self.zimopai = None;
-        self.forbidden_discards = [None; 2];
+        self.forbidden_discards.clear();
         Ok(())
     }
 
@@ -288,7 +292,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
 
     fn check_shiti(&self, discard: Dapai) -> Result<(), PlayerError> {
         let (Dapai::Shouqie(kind) | Dapai::Moqie(kind)) = discard;
-        if self.forbidden_discards.contains(&Some(kind.to_base_kind())) {
+        if self.forbidden_discards.contains(&kind.to_base_kind()) {
             return Err(PlayerError::ShitiForbidden { kind });
         }
         Ok(())
