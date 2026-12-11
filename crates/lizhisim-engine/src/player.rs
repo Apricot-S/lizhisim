@@ -346,6 +346,38 @@ mod tests {
     }
 
     #[test]
+    fn three_player_chi_is_unavailable_even_with_a_sequence_and_a_discard() {
+        use TileKind::{M2, M8, P1, P2, P3, Z1};
+        use lizhisim_core::player_count::ThreePlayer;
+
+        let counts = TileKind::ALL.map(|k| {
+            if k.is_hong_baopai() || (M2..=M8).contains(&k) {
+                0
+            } else {
+                4
+            }
+        });
+        let inventory = TileInventory::<ThreePlayer>::new(counts).unwrap();
+        let rules = RuleSet::new(true);
+        let mut hand = Bingpai::new(&inventory);
+        for k in [P2, P3, Z1, Z1] {
+            hand.add(k).unwrap();
+        }
+        let mut player = Player::new(&rules, hand);
+        let from = Seat::from_index(0).unwrap();
+        let chi = Chi {
+            from,
+            tile: P1,
+            consumed: [P2, P3],
+        };
+        assert!(player.chi_candidates(from, P1).next().is_none());
+        assert_eq!(
+            player.chi(chi),
+            Err(PlayerError::InvalidFuluCandidate { tile: P1 })
+        );
+    }
+
+    #[test]
     fn chi_candidates_and_discards_follow_the_same_shiti_rule() {
         use TileKind::{P1, P2, P3, P4, Z1};
         let inventory = inventory();
