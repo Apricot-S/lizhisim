@@ -34,10 +34,13 @@ pub enum PlayerError {
 
 /// Returns the tile an offset away within the same numbered suit.
 fn offset_tile(tile: TileKind, offset: isize) -> Option<TileKind> {
+    if tile.is_zipai() {
+        return None;
+    }
     let index = tile.to_base_kind().index();
     let target = index.checked_add_signed(offset)?;
     let candidate = *TileKind::BASE_KINDS.get(target)?;
-    (tile.is_shupai() && candidate.suit() == tile.suit()).then_some(candidate)
+    (candidate.suit() == tile.suit()).then_some(candidate)
 }
 
 fn forbidden_tiles(shiti: Shiti, tile: TileKind, suji: Option<TileKind>) -> [Option<TileKind>; 2] {
