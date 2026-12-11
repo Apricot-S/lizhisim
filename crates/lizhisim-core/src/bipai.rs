@@ -181,7 +181,7 @@ mod tests {
 
     fn wall() -> ([TileKind; 136], TileInventory<FourPlayer>) {
         let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
-        let tiles = core::array::from_fn(|index| TileKind::ALL[index / 4]);
+        let tiles = core::array::from_fn(|index| TileKind::BASE_KINDS[index / 4]);
         (tiles, TileInventory::new(counts).unwrap())
     }
 

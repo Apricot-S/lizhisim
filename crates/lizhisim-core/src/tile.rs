@@ -48,6 +48,9 @@ impl TileKind {
         Self::M0, Self::P0, Self::S0,
     ];
 
+    /// All 34 non-red tile kinds in index order.
+    pub const BASE_KINDS: [Self; 34] = *Self::ALL.first_chunk().unwrap();
+
     pub const fn index(self) -> usize {
         self as usize
     }
@@ -134,7 +137,7 @@ mod tests {
     #[test]
     fn base_kinds_are_not_hong_baopai() {
         assert!(
-            TileKind::ALL[..34]
+            TileKind::BASE_KINDS
                 .iter()
                 .copied()
                 .all(|tile_kind| !tile_kind.is_hong_baopai())

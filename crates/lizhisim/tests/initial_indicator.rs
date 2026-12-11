@@ -33,7 +33,7 @@ impl Agent<FourPlayer> for IndicatorProbe {
 fn opening_indicators(enable_baopai: bool) -> Vec<TileKind> {
     let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
     let inventory = TileInventory::new(counts).unwrap();
-    let mut tiles: [TileKind; 136] = std::array::from_fn(|index| TileKind::ALL[index / 4]);
+    let mut tiles: [TileKind; 136] = std::array::from_fn(|index| TileKind::BASE_KINDS[index / 4]);
     // Place M1 in the first indicator slot, fifth from the end of this wall.
     tiles.swap(0, 131);
     let wall = SequentialBipai::new(&tiles, &inventory).unwrap();

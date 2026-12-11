@@ -62,7 +62,7 @@ fn next_discard_after(
 ) -> (Seat<FourPlayer>, Vec<Action<FourPlayer>>, TileKind) {
     let counts = TileKind::ALL.map(|kind| if kind.is_hong_baopai() { 0 } else { 4 });
     let inventory = TileInventory::new(counts).unwrap();
-    let mut tiles: [TileKind; 136] = std::array::from_fn(|index| TileKind::ALL[index / 4]);
+    let mut tiles: [TileKind; 136] = std::array::from_fn(|index| TileKind::BASE_KINDS[index / 4]);
     // The first deal batch gives two Z1 each to seats 0 and 2.
     for (position, source) in [0, 2, 8, 9].into_iter().zip(108..112) {
         tiles.swap(position, source);

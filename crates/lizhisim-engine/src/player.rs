@@ -305,11 +305,7 @@ mod tests {
 
     fn dealt_hand(inventory: &TileInventory<FourPlayer>) -> Bingpai<'_, FourPlayer> {
         let mut hand = Bingpai::new(inventory);
-        for kind in TileKind::ALL
-            .into_iter()
-            .filter(|k| !k.is_hong_baopai())
-            .take(13)
-        {
+        for kind in TileKind::BASE_KINDS.into_iter().take(13) {
             hand.add(kind).unwrap();
         }
         hand

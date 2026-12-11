@@ -55,10 +55,7 @@ impl<P: PlayerCount> TileInventory<P> {
             &[]
         };
 
-        for kind in TileKind::ALL
-            .into_iter()
-            .filter(|kind| !kind.is_hong_baopai())
-        {
+        for kind in TileKind::BASE_KINDS.into_iter() {
             let red_count = match kind {
                 TileKind::M5 => counts[TileKind::M0.index()],
                 TileKind::P5 => counts[TileKind::P0.index()],
