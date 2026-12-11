@@ -53,7 +53,7 @@ fn chi_color_variants(pair: [TileKind; 2]) -> impl Iterator<Item = [TileKind; 2]
 
 fn chi_forbidden<P: PlayerCount>(shiti: Shiti, chi: Chi<P>) -> heapless::Vec<TileKind, 2> {
     let tile = chi.tile.to_base_kind();
-    let [low, high] = chi.consumed.map(TileKind::to_base_kind);
+    let [low, high] = chi.consumed().map(TileKind::to_base_kind);
     let suji = if tile < low {
         tile.offset(3)
     } else if tile > high {
@@ -130,11 +130,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
             .filter_map(move |[a, b]| Some([tile.offset(a)?, tile.offset(b)?]))
             .flat_map(chi_color_variants)
             .filter(move |pair| pair.iter().all(|&kind| self.bingpai.count(kind) > 0))
-            .map(move |consumed| Chi {
-                from,
-                tile,
-                consumed,
-            })
+            .map(move |consumed| Chi::new(from, tile, consumed))
             .filter(move |&chi| self.has_discard_after_chi(chi));
         Some(candidates).into_iter().flatten()
     }
@@ -153,11 +149,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
         } else {
             self.bingpai.count(red)
         };
-        let peng = |consumed| Peng {
-            from,
-            tile,
-            consumed,
-        };
+        let peng = |consumed| Peng::new(from, tile, consumed);
 
         [
             (ordinary_count >= 2).then(|| peng([ordinary; 2])),
@@ -227,11 +219,11 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
     pub fn chi(&mut self, chi: Chi<P>) -> Result<(), PlayerError> {
         if !self
             .chi_candidates(chi.from, chi.tile)
-            .any(|c| c.consumed == chi.consumed)
+            .any(|c| c.consumed() == chi.consumed())
         {
             return Err(PlayerError::InvalidFuluCandidate { tile: chi.tile });
         }
-        for tile in chi.consumed {
+        for tile in chi.consumed() {
             self.bingpai.remove(tile)?;
         }
         self.fulu
@@ -245,11 +237,11 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
     pub fn peng(&mut self, peng: Peng<P>) -> Result<(), PlayerError> {
         if !self
             .peng_candidates(peng.from, peng.tile)
-            .any(|candidate| candidate.consumed == peng.consumed)
+            .any(|candidate| candidate.consumed() == peng.consumed())
         {
             return Err(PlayerError::InvalidFuluCandidate { tile: peng.tile });
         }
-        for tile in peng.consumed {
+        for tile in peng.consumed() {
             self.bingpai.remove(tile)?;
         }
         self.fulu
@@ -267,7 +259,7 @@ impl<'a, 'rules, P: PlayerCount> Player<'a, 'rules, P> {
     fn has_discard_after_chi(&self, chi: Chi<P>) -> bool {
         let forbidden = chi_forbidden(self.rules.shiti(), chi);
         TileKind::ALL.into_iter().any(|kind| {
-            self.bingpai.count(kind) > u8::from(chi.consumed.contains(&kind))
+            self.bingpai.count(kind) > u8::from(chi.consumed().contains(&kind))
                 && !forbidden.contains(&kind.to_base_kind())
         })
     }
@@ -318,16 +310,10 @@ mod tests {
         assert!(
             player
                 .chi_candidates(from, M6)
-                .map(|c| c.consumed)
+                .map(|c| c.consumed())
                 .eq([[M4, M5], [M4, M0]])
         );
-        player
-            .chi(Chi {
-                from,
-                tile: M2,
-                consumed: [M3, M4],
-            })
-            .unwrap();
+        player.chi(Chi::new(from, M2, [M3, M4])).unwrap();
         assert!(player.dapai_candidates().eq([Dapai::Shouqie(Z1)]));
     }
 
@@ -351,11 +337,7 @@ mod tests {
         }
         let mut player = Player::new(&rules, hand);
         let from = Seat::from_index(0).unwrap();
-        let chi = Chi {
-            from,
-            tile: P1,
-            consumed: [P2, P3],
-        };
+        let chi = Chi::new(from, P1, [P2, P3]);
         assert!(player.chi_candidates(from, P1).next().is_none());
         assert_eq!(
             player.chi(chi),
@@ -379,11 +361,7 @@ mod tests {
                 (P4, [P2, P3], P1, shiti != Shiti::ForbidSameTileAndSuji),
                 (P1, [P2, P3], P4, shiti != Shiti::ForbidSameTileAndSuji),
             ] {
-                let chi = Chi {
-                    from,
-                    tile,
-                    consumed,
-                };
+                let chi = Chi::new(from, tile, consumed);
                 for extra_discard in [false, true] {
                     let mut hand = Bingpai::new(&inventory);
                     for k in consumed.into_iter().chain([remaining, remaining]) {
@@ -442,11 +420,7 @@ mod tests {
                 let rules = RULES.with_shiti(shiti);
                 let mut player = Player::new(&rules, hand);
                 player
-                    .peng(Peng {
-                        from: Seat::from_index(0).unwrap(),
-                        tile: claimed,
-                        consumed,
-                    })
+                    .peng(Peng::new(Seat::from_index(0).unwrap(), claimed, consumed))
                     .unwrap();
 
                 let discard = Dapai::Shouqie(remaining);

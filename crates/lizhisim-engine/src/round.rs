@@ -415,11 +415,7 @@ mod tests {
         let DapaiOutcome::Response(response) = response.pass() else {
             panic!("expected chi response")
         };
-        let chi = Chi {
-            from: dealer,
-            tile: M1,
-            consumed: [M2, M3],
-        };
+        let chi = Chi::new(dealer, M1, [M2, M3]);
         assert_eq!(response.responder(), caller);
         assert!(
             response
@@ -459,20 +455,10 @@ mod tests {
         };
         let response = after_discard();
         let remaining = response.bipai().remaining();
-        let selected = Peng {
-            from: dealer,
-            tile,
-            consumed: [tile, TileKind::M0],
-        };
+        let selected = Peng::new(dealer, tile, [tile, TileKind::M0]);
         for invalid in [
-            Peng {
-                from: response.responder(),
-                ..selected
-            },
-            Peng {
-                tile: TileKind::M0,
-                ..selected
-            },
+            Peng::new(response.responder(), tile, selected.consumed()),
+            Peng::new(dealer, TileKind::M0, selected.consumed()),
         ] {
             assert!(matches!(
                 after_discard().peng(invalid),
@@ -481,10 +467,7 @@ mod tests {
         }
         assert!(response.legal_actions().eq([
             Action::Pass,
-            Action::Peng(Peng {
-                consumed: [tile; 2],
-                ..selected
-            }),
+            Action::Peng(Peng::new(dealer, tile, [tile; 2])),
             Action::Peng(selected)
         ]));
         let (round, mut events) = response.peng(selected).unwrap();
