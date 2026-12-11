@@ -45,6 +45,8 @@
 | 日本語での説明 | 原語・由来 | 規範形 | Rust 型・variant 例 |
 |---|---|---|---|
 | 牌種（赤牌を区別する37種類） | 英語（例外） | `tile` | `TileKind` |
+| 数牌（赤五を含む萬子・筒子・索子） | 数牌 | `shupai` | `TileKind::is_shupai` |
+| 字牌（風牌・三元牌） | 字牌 | `zipai` | `TileKind::is_zipai` |
 | 牌山 | 壁牌 | `bipai` | `Bipai` |
 | 配牌 | 起牌 | `qipai` | `Bipai::qipai` |
 | 摸牌・ツモ動作 | 自摸 | `zimo` | `Zimo` |

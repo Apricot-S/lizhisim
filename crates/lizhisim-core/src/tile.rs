@@ -52,6 +52,19 @@ impl TileKind {
         self as usize
     }
 
+    /// Whether this is a suited tile, including a red five.
+    pub const fn is_shupai(self) -> bool {
+        !self.is_zipai()
+    }
+
+    /// Whether this is a honor tile.
+    pub const fn is_zipai(self) -> bool {
+        matches!(
+            self,
+            Self::Z1 | Self::Z2 | Self::Z3 | Self::Z4 | Self::Z5 | Self::Z6 | Self::Z7
+        )
+    }
+
     pub const fn is_hong_baopai(self) -> bool {
         matches!(self, Self::M0 | Self::P0 | Self::S0)
     }
@@ -98,6 +111,16 @@ mod tests {
             TileKind::Z5, TileKind::Z6, TileKind::Z7,
             TileKind::M0, TileKind::P0, TileKind::S0,
         ]);
+    }
+
+    #[test]
+    fn classifies_all_tiles_as_shupai_or_zipai() {
+        use TileKind::*;
+        for kind in TileKind::ALL {
+            let honor = [Z1, Z2, Z3, Z4, Z5, Z6, Z7].contains(&kind);
+            assert_eq!(kind.is_shupai(), !honor, "{kind:?}");
+            assert_eq!(kind.is_zipai(), honor, "{kind:?}");
+        }
     }
 
     #[test]
