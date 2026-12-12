@@ -25,11 +25,15 @@ pub enum Dapai {
 
 /// The three tiles do not form the requested meld.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum FuluError {
-    #[error("the tiles do not form a sequence")]
-    NotSequence,
-    #[error("the tiles do not form a triplet")]
-    NotTriplet,
+    #[error("invalid tile combination for a meld (claimed {tile:?}, consumed {consumed:?})")]
+    InvalidTileCombination {
+        /// The claimed discard.
+        tile: TileKind,
+        /// The supplied pair in its original order, preserving red fives.
+        consumed: [TileKind; 2],
+    },
 }
 
 /// A claimed sequence. Consumed tiles are ordered by rank.
@@ -59,7 +63,7 @@ impl<P: PlayerCount> Chi<P> {
         ranks.sort_unstable();
         let [low, middle, high] = ranks;
         if low.offset(1) != Some(middle) || low.offset(2) != Some(high) {
-            return Err(FuluError::NotSequence);
+            return Err(FuluError::InvalidTileCombination { tile, consumed });
         }
         consumed.sort_unstable_by_key(|tile| tile.to_base_kind());
         Ok(Self {
@@ -108,7 +112,7 @@ impl<P: PlayerCount> Peng<P> {
         mut consumed: [TileKind; 2],
     ) -> Result<Self, FuluError> {
         if consumed.map(TileKind::to_base_kind) != [tile.to_base_kind(); 2] {
-            return Err(FuluError::NotTriplet);
+            return Err(FuluError::InvalidTileCombination { tile, consumed });
         }
         consumed.sort_unstable();
         Ok(Self {
@@ -175,7 +179,13 @@ mod tests {
             (Z1, [Z2, Z3]),
             (M9, [P1, P2]),
         ] {
-            assert_eq!(Chi::new(from, tile, pair), Err(FuluError::NotSequence));
+            assert_eq!(
+                Chi::new(from, tile, pair),
+                Err(FuluError::InvalidTileCombination {
+                    tile,
+                    consumed: pair
+                })
+            );
         }
         assert_eq!(Chi::new(from, M0, [M6, M4]).unwrap().tile(), M0);
     }
@@ -184,7 +194,13 @@ mod tests {
     fn peng_rejects_different_base_kinds() {
         let from = Seat::<FourPlayer>::from_index(1).unwrap();
         for (tile, pair) in [(S0, [S5, P0]), (M4, [M5, M5]), (Z1, [Z1, Z2])] {
-            assert_eq!(Peng::new(from, tile, pair), Err(FuluError::NotTriplet));
+            assert_eq!(
+                Peng::new(from, tile, pair),
+                Err(FuluError::InvalidTileCombination {
+                    tile,
+                    consumed: pair
+                })
+            );
         }
         assert_eq!(Peng::new(from, S0, [S5; 2]).unwrap().tile(), S0);
     }
