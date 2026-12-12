@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use lizhisim_core::*;
 pub use lizhisim_core::{
-    action::{Action, Chi, Dapai, Peng},
+    action::{Action, Chi, Dapai, FuluError, Peng},
     bingpai::{Bingpai, BingpaiError},
     bipai::{Bipai, BipaiError, SequentialBipai},
     fulu::Fulu,

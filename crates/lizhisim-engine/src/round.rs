@@ -223,13 +223,13 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
     {
         let seat = self.phase.responder;
         if seat.index() != self.phase.next.index()
-            || chi.from.index() != self.phase.actor.index()
-            || chi.tile != self.phase.kind
+            || chi.from().index() != self.phase.actor.index()
+            || chi.tile() != self.phase.kind
         {
             return Err(RoundError::ClaimedDiscardMismatch);
         }
         self.players.as_mut()[usize::from(seat.index())].chi(chi)?;
-        self.players.as_mut()[usize::from(chi.from.index())].mark_last_discard_called(seat);
+        self.players.as_mut()[usize::from(chi.from().index())].mark_last_discard_called(seat);
         Ok((
             self.transition(AwaitDapai { seat }),
             [Event::Chi { seat, chi }].into_iter(),
@@ -248,7 +248,7 @@ impl<'a, 'rules, P: PlayerCount, B: Bipai<'a, P>> RoundState<'a, 'rules, P, B, A
             kind,
             ..
         } = self.phase;
-        if peng.from.index() != actor.index() || peng.tile != kind {
+        if peng.from().index() != actor.index() || peng.tile() != kind {
             return Err(RoundError::ClaimedDiscardMismatch);
         }
         self.players.as_mut()[usize::from(responder.index())].peng(peng)?;
@@ -415,7 +415,7 @@ mod tests {
         let DapaiOutcome::Response(response) = response.pass() else {
             panic!("expected chi response")
         };
-        let chi = Chi::new(dealer, M1, [M2, M3]);
+        let chi = Chi::new(dealer, M1, [M2, M3]).unwrap();
         assert_eq!(response.responder(), caller);
         assert!(
             response
@@ -455,10 +455,10 @@ mod tests {
         };
         let response = after_discard();
         let remaining = response.bipai().remaining();
-        let selected = Peng::new(dealer, tile, [tile, TileKind::M0]);
+        let selected = Peng::new(dealer, tile, [tile, TileKind::M0]).unwrap();
         for invalid in [
-            Peng::new(response.responder(), tile, selected.consumed()),
-            Peng::new(dealer, TileKind::M0, selected.consumed()),
+            Peng::new(response.responder(), tile, selected.consumed()).unwrap(),
+            Peng::new(dealer, TileKind::M0, selected.consumed()).unwrap(),
         ] {
             assert!(matches!(
                 after_discard().peng(invalid),
@@ -467,7 +467,7 @@ mod tests {
         }
         assert!(response.legal_actions().eq([
             Action::Pass,
-            Action::Peng(Peng::new(dealer, tile, [tile; 2])),
+            Action::Peng(Peng::new(dealer, tile, [tile; 2]).unwrap()),
             Action::Peng(selected)
         ]));
         let (round, mut events) = response.peng(selected).unwrap();

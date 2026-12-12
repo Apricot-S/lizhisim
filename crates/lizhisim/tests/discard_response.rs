@@ -34,13 +34,14 @@ impl Agent<FourPlayer> for ResponseProbe {
                 assert_eq!(request.context.seat_index(), 2, "expected the pon response");
                 assert!(request.legal_actions().contains(&Action::Pass));
                 assert!(
-                    request
-                        .legal_actions()
-                        .contains(&Action::Peng(lizhisim::Peng::new(
+                    request.legal_actions().contains(&Action::Peng(
+                        lizhisim::Peng::new(
                             Seat::from_index(0).unwrap(),
                             TileKind::Z1,
                             [TileKind::Z1; 2]
-                        )))
+                        )
+                        .unwrap()
+                    ))
                 );
                 self.response.clone()
             }
@@ -105,11 +106,14 @@ fn pass_allows_the_next_seat_to_draw() {
 
 #[test]
 fn pon_gives_the_responding_seat_a_discard_without_drawing() {
-    let (seat, actions, _) = next_discard_after(Action::Peng(lizhisim::Peng::new(
-        Seat::from_index(0).unwrap(),
-        TileKind::Z1,
-        [TileKind::Z1; 2],
-    )));
+    let (seat, actions, _) = next_discard_after(Action::Peng(
+        lizhisim::Peng::new(
+            Seat::from_index(0).unwrap(),
+            TileKind::Z1,
+            [TileKind::Z1; 2],
+        )
+        .unwrap(),
+    ));
 
     assert_eq!(seat.index(), 2);
     assert!(!actions.is_empty());
