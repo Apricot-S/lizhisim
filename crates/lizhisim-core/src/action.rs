@@ -23,16 +23,14 @@ pub enum Dapai {
     Shouqie(TileKind),
 }
 
-/// The three tiles do not form the requested meld.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+/// The supplied tiles do not form the requested meld.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum FuluError {
-    #[error("invalid tile combination for a meld (claimed {tile:?}, consumed {consumed:?})")]
+    #[error("invalid tile combination for a meld: {tiles:?}")]
     InvalidTileCombination {
-        /// The claimed discard.
-        tile: TileKind,
-        /// The supplied pair in its original order, preserving red fives.
-        consumed: [TileKind; 2],
+        /// For chi and peng, the claimed tile followed by the consumed tiles in input order.
+        tiles: heapless::Vec<TileKind, 4>,
     },
 }
 
@@ -63,7 +61,9 @@ impl<P: PlayerCount> Chi<P> {
         ranks.sort_unstable();
         let [low, middle, high] = ranks;
         if low.offset(1) != Some(middle) || low.offset(2) != Some(high) {
-            return Err(FuluError::InvalidTileCombination { tile, consumed });
+            return Err(FuluError::InvalidTileCombination {
+                tiles: heapless::Vec::from_array([tile, consumed[0], consumed[1]]),
+            });
         }
         consumed.sort_unstable_by_key(|tile| tile.to_base_kind());
         Ok(Self {
@@ -112,7 +112,9 @@ impl<P: PlayerCount> Peng<P> {
         mut consumed: [TileKind; 2],
     ) -> Result<Self, FuluError> {
         if consumed.map(TileKind::to_base_kind) != [tile.to_base_kind(); 2] {
-            return Err(FuluError::InvalidTileCombination { tile, consumed });
+            return Err(FuluError::InvalidTileCombination {
+                tiles: heapless::Vec::from_array([tile, consumed[0], consumed[1]]),
+            });
         }
         consumed.sort_unstable();
         Ok(Self {
@@ -182,8 +184,7 @@ mod tests {
             assert_eq!(
                 Chi::new(from, tile, pair),
                 Err(FuluError::InvalidTileCombination {
-                    tile,
-                    consumed: pair
+                    tiles: heapless::Vec::from_array([tile, pair[0], pair[1]])
                 })
             );
         }
@@ -197,8 +198,7 @@ mod tests {
             assert_eq!(
                 Peng::new(from, tile, pair),
                 Err(FuluError::InvalidTileCombination {
-                    tile,
-                    consumed: pair
+                    tiles: heapless::Vec::from_array([tile, pair[0], pair[1]])
                 })
             );
         }
